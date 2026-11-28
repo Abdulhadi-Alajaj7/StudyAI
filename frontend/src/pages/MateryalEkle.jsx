@@ -6,7 +6,6 @@ import { dersDoneminiGoster } from "../utils/dersFormu.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { DOSYA_BOYUT_SINIRLARI, MAKSIMUM_DOSYA_SAYISI, materyalDosyalariniDogrula } from "../utils/materyalDosyalari.mjs";
 import DersOlusturmaAdimlari from "../components/DersOlusturmaAdimlari";
-import DersKarti from "../components/DersKarti";
 import DersHazirlamaEkrani from "../components/DersHazirlamaEkrani";
 import { CloudArrowUpIcon, ArrowRightIcon, CpuChipIcon, DocumentIcon, TrashIcon, ArrowPathIcon } from "@heroicons/react/24/outline";
 
@@ -439,10 +438,6 @@ function MateryalEkle() {
                             <span>{materyaller.some(m => m.durum === 'isleniyor' || m.durum === 'yuklendi') ? 'Aktif' : 'Beklemede'}</span>
                         </div>
                     </div>
-                    {ders && materyallerYuklendi && <section aria-label="Ders kartı önizlemesi">
-                        <h3 className={`mb-3 text-lg font-bold ${textPrimary}`}>Önizleme</h3>
-                        <DersKarti ders={{ ...ders, materyalSayisi: materyaller.length }} isDark={isDark} onizleme />
-                    </section>}
                 </div>
             </div>
 
