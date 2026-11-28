@@ -63,11 +63,14 @@ export const calismaKartlariDurumunuGetir = async ({ kullaniciId, dersId }, d = 
     };
 };
 
-export const dersKartIstatistikleriniGetir = async (filtre, ders, harita, simdi = new Date()) => {
+export const dersKartlariGorunurMu = (ders, harita) => {
     const hazirHarita = ders.kartDersTamamlandi && !konuKartSistemiMi(ders) && harita?.durum === "hazir" ? harita : null;
-    const { kartlarGosterilsin } = kartDurumunuBelirle(ders, hazirHarita);
+    return kartDurumunuBelirle(ders, hazirHarita).kartlarGosterilsin;
+};
+
+export const dersKartIstatistikleriniGetir = async (filtre, ders, harita, simdi = new Date()) => {
     const kartlar = await CalismaKarti.find(filtre).select("goruldu yildizli sonrakiTekrarTarihi -_id").lean();
-    const gorunen = kartlarGosterilsin ? kartlar : [];
+    const gorunen = dersKartlariGorunurMu(ders, harita) ? kartlar : [];
     const gorulen = gorunen.filter(kart => kart.goruldu).length;
     return {
         toplam: gorunen.length, gorulen, gorulmeyen: gorunen.length - gorulen,

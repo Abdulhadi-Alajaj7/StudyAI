@@ -14,6 +14,7 @@ const dersSchema = new mongoose.Schema(
             required: [true, "Ders adı zorunludur"],
             trim: true,
         },
+        dersAdiAnahtari: { type: String, select: false },
 
         aciklama: {
             type: String,
@@ -138,6 +139,11 @@ const dersSchema = new mongoose.Schema(
 dersSchema.index({
     materyallerOnaylandi: 1,
     updatedAt: 1
+});
+
+dersSchema.index({ kullaniciId: 1, dersAdiAnahtari: 1 }, {
+    unique: true,
+    partialFilterExpression: { dersAdiAnahtari: { $type: "string" } }
 });
 
 const Ders = mongoose.model("Ders", dersSchema);

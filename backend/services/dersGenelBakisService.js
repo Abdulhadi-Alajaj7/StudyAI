@@ -2,11 +2,11 @@ import Ders from "../models/Ders.js";
 import KonuHaritasi from "../models/KonuHaritasi.js";
 import Test from "../models/Test.js";
 import Materyal from "../models/Materyal.js";
-import { hakimiyetDurumunuGetir, haritadanKonuHakimiyetiniGetir } from "./konuHakimiyetService.js";
+import { haritadanKonuHakimiyetiniGetir } from "./konuHakimiyetService.js";
 import { analizdenAdaptifTestOnerisiGetir } from "./adaptifTestService.js";
 import { dersKartIstatistikleriniGetir } from "./calismaKartiService.js";
 
-const normalVeyaAdaptif = kaynak => kaynak == null || kaynak === "normal" || kaynak === "adaptif";
+import { gecerliSoruToplami, genelHakimiyetOzetle, normalVeyaAdaptif } from "../utils/dersPerformansOzeti.js";
 
 const testIstatistikleriniGetir = async (filtre) => {
     const basariGelisimi = [];
@@ -20,9 +20,7 @@ const testIstatistikleriniGetir = async (filtre) => {
     try {
         for await (const { _id, kaynak, kapsamTuru, konuId, konuBasligi, materyalId, tamamlanmaTarihi, sonuc } of testler) {
             const { dogruSayisi, yanlisSayisi, bosSayisi } = sonuc || {};
-            const sayilar = [dogruSayisi, yanlisSayisi, bosSayisi];
-            const toplam = sayilar.every(sayi => Number.isSafeInteger(sayi) && sayi >= 0)
-                ? dogruSayisi + yanlisSayisi + bosSayisi : 0;
+            const toplam = gecerliSoruToplami(sonuc);
             const basari = toplam > 0 ? dogruSayisi * 100 / toplam : null;
             const test = { _id, kaynak, kapsamTuru, konuId, konuBasligi, materyalId, tamamlanmaTarihi, basari };
             if (sonTestler.length < 5) sonTestler.push(test);
@@ -59,10 +57,7 @@ export const dersGenelBakisiniGetir = async (filtre, { sadeceHakimiyet = false }
         sadeceHakimiyet ? null : testIstatistikleriniGetir(filtre),
         sadeceHakimiyet ? null : dersKartIstatistikleriniGetir(filtre, ders, harita)
     ]);
-    const degerlendirilen = analiz.filter(konu => Number.isFinite(konu.yuzde));
-    const yuzde = degerlendirilen.length
-        ? degerlendirilen.reduce((toplam, konu) => toplam + konu.yuzde, 0) / degerlendirilen.length : null;
-    const genelHakimiyet = { yuzde, durum: hakimiyetDurumunuGetir(yuzde), degerlendirilen: degerlendirilen.length, toplam: analiz.length };
+    const genelHakimiyet = genelHakimiyetOzetle(analiz);
     if (sadeceHakimiyet) return { genelHakimiyet };
 
     const konular = (harita?.anaKonular || []).flatMap(({ konuId, baslik, altKonular }) => [{ konuId, baslik }, ...(altKonular || [])]);

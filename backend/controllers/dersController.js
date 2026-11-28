@@ -10,8 +10,17 @@ import DersOzeti from "../models/DersOzeti.js";
 import Test from "../models/Test.js";
 import CalismaKarti from "../models/CalismaKarti.js";
 import { guvenliDosyaSil } from "../utils/dosyaIslemleri.js";
+import { dersAdiAnahtariniOlustur, dersBilgileriniDogrula, DERS_ADI_CAKISMA_MESAJI } from "../utils/dersDogrulama.js";
+import { dersKartiIstatistikleriniGetir } from "../services/dersKartiIstatistikService.js";
 
 const SOHBET_MESAJ_KILIDI_MS = 2 * 60 * 1000;
+const adCakismasi = res => res.status(409).json({ hata: DERS_ADI_CAKISMA_MESAJI, kod: "DERS_ADI_CAKISMASI" });
+const eskiAdCakisiyorMu = async (kullaniciId, anahtar, dersId) => {
+  const kayitlar = await Ders.find({
+    kullaniciId, dersAdiAnahtari: { $exists: false }, ...(dersId && { _id: { $ne: dersId } })
+  }).select("dersAdi").lean();
+  return kayitlar.some(kayit => dersAdiAnahtariniOlustur(kayit.dersAdi) === anahtar);
+};
 
 /* =========================
    Ders Oluştur
@@ -20,15 +29,16 @@ export const dersOlustur = async (req, res) => {
   try {
     const { dersAdi, aciklama, donem, dersKodu, renk, simge } = req.body;
 
-    if (!dersAdi) {
-      return res.status(400).json({
-        hata: "Ders adı zorunludur",
-      });
-    }
+    const hata = dersBilgileriniDogrula(req.body);
+    if (hata) return res.status(400).json({ hata });
+    await Ders.init();
+    const dersAdiAnahtari = dersAdiAnahtariniOlustur(dersAdi);
+    if (await eskiAdCakisiyorMu(req.user._id, dersAdiAnahtari)) return adCakismasi(res);
 
     const ders = await Ders.create({
       kullaniciId: req.user._id,
       dersAdi,
+      dersAdiAnahtari,
       aciklama,
       donem,
       dersKodu,
@@ -39,9 +49,10 @@ export const dersOlustur = async (req, res) => {
     return res.status(201).json({
       basarili: true,
       mesaj: "Ders başarıyla oluşturuldu",
-      ders,
+      ders: ders.toObject({ transform: (_belge, sonuc) => { delete sonuc.dersAdiAnahtari; return sonuc; } }),
     });
   } catch (hata) {
+    if (hata.code === 11000) return adCakismasi(res);
     return res.status(500).json({
       hata: hata.message,
     });
@@ -84,9 +95,12 @@ export const dersleriGetir = async (req, res) => {
       materyalCounts.map((m) => [String(m._id), m.count])
     );
 
+    const kartIstatistikleri = req.query?.kartIstatistikleri === "1"
+      ? await dersKartiIstatistikleriniGetir(req.user._id, dersler) : null;
     const derslerWithCount = dersler.map((ders) => ({
       ...ders,
       materyalSayisi: materyalSayilari.get(String(ders._id)) || 0,
+      ...(kartIstatistikleri && { kartIstatistikleri: kartIstatistikleri.get(String(ders._id)) }),
     }));
 
     return res.status(200).json({
@@ -137,21 +151,31 @@ export const dersGuncelle = async (req, res) => {
   try {
     const { dersAdi, aciklama, donem, dersKodu, renk, simge } = req.body;
 
+    const filtre = { _id: req.params.id, kullaniciId: req.user._id, temizleniyor: { $ne: true } };
+    const mevcut = await Ders.findOne(filtre).select("dersAdi aciklama donem").lean();
+    if (!mevcut) return res.status(404).json({ hata: "Ders bulunamadı veya temizleniyor." });
+    const hata = dersBilgileriniDogrula(req.body, mevcut);
+    if (hata) return res.status(400).json({ hata });
     const degisiklikler = {};
 
-    if (dersAdi !== undefined) degisiklikler.dersAdi = dersAdi;
-    if (aciklama !== undefined) degisiklikler.aciklama = aciklama;
-    if (donem !== undefined) degisiklikler.donem = donem;
+    if (dersAdi !== undefined && dersAdi.trim() !== mevcut.dersAdi) {
+      const anahtar = dersAdiAnahtariniOlustur(dersAdi);
+      if (anahtar !== dersAdiAnahtariniOlustur(mevcut.dersAdi)) {
+        await Ders.init();
+        if (await eskiAdCakisiyorMu(req.user._id, anahtar, mevcut._id)) return adCakismasi(res);
+        degisiklikler.dersAdiAnahtari = anahtar;
+      }
+      filtre.dersAdi = mevcut.dersAdi;
+      degisiklikler.dersAdi = dersAdi;
+    }
+    if (aciklama !== undefined && aciklama.trim() !== (mevcut.aciklama ?? "")) degisiklikler.aciklama = aciklama;
+    if (donem !== undefined && donem !== mevcut.donem) degisiklikler.donem = donem;
     if (dersKodu !== undefined) degisiklikler.dersKodu = dersKodu;
     if (renk !== undefined) degisiklikler.renk = renk;
     if (simge !== undefined) degisiklikler.simge = simge;
 
     const ders = await Ders.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        kullaniciId: req.user._id,
-        temizleniyor: { $ne: true },
-      },
+      filtre,
       { $set: degisiklikler },
       {
         new: true,
@@ -160,6 +184,9 @@ export const dersGuncelle = async (req, res) => {
     );
 
     if (!ders) {
+      if (filtre.dersAdi !== undefined) {
+        return res.status(409).json({ hata: "Ders adı bu sırada değişti. Lütfen sayfayı yenileyin." });
+      }
       return res.status(404).json({
         hata: "Ders bulunamadı veya temizleniyor.",
       });
@@ -171,6 +198,7 @@ export const dersGuncelle = async (req, res) => {
       ders,
     });
   } catch (hata) {
+    if (hata.code === 11000) return adCakismasi(res);
     return res.status(500).json({
       hata: hata.message,
     });

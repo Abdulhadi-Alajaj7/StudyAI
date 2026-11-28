@@ -2,6 +2,7 @@ import SilmeGostergesi from "../components/SilmeGostergesi";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useOutletContext, useNavigate, useLocation, useParams } from "react-router-dom";
 import api from "../api";
+import { dersDoneminiGoster } from "../utils/dersFormu.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { DOSYA_BOYUT_SINIRLARI, MAKSIMUM_DOSYA_SAYISI, materyalDosyalariniDogrula } from "../utils/materyalDosyalari.mjs";
 import DersOlusturmaAdimlari from "../components/DersOlusturmaAdimlari";
@@ -300,7 +301,7 @@ function MateryalEkle() {
                 {ders && (
                     <div className="mt-3 inline-flex items-center gap-2 px-3 py-1 rounded-full text-sm font-medium bg-[#4F46E5]/10 text-[#4F46E5]">
                         <span className="w-2 h-2 rounded-full bg-[#4F46E5]"></span>
-                        {ders.dersAdi} {ders.donem ? `— ${ders.donem}` : ""}
+                        {ders.dersAdi} {ders.donem ? `— ${dersDoneminiGoster(ders.donem)}` : ""}
                     </div>
                 )}
             </div>

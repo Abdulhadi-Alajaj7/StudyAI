@@ -5,6 +5,7 @@ import DersOlusturmaAdimlari from "../components/DersOlusturmaAdimlari";
 import { ArrowRightIcon, Bars3BottomLeftIcon } from "@heroicons/react/24/outline";
 import DersKarti from "../components/DersKarti";
 import { DERS_RENKLERI, DERS_SIMGELERI } from "../utils/dersGorunumu";
+import { DERS_ACIKLAMA_SINIRI, DERS_DONEMLERI, dersAdiCakismaMesaji } from "../utils/dersFormu.mjs";
 
 function YeniDersOlustur() {
     const { isDark } = useOutletContext();
@@ -20,6 +21,7 @@ function YeniDersOlustur() {
     });
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+    const [adHatasi, setAdHatasi] = useState("");
 
     const cardBg = isDark ? "bg-[#162137] border-[#26334A]" : "bg-white border-[#E7E5EF]";
     const textPrimary = isDark ? "text-[#F8FAFC]" : "text-[#0F172A]";
@@ -31,6 +33,7 @@ function YeniDersOlustur() {
         e.preventDefault();
         setLoading(true);
         setError(null);
+        setAdHatasi("");
         
         try {
             // Sadece backend'in desteklediği alanları gönderiyoruz
@@ -49,7 +52,9 @@ function YeniDersOlustur() {
             // Seçilen renk ve simge (frontend state) de sonraki sayfaya aktarılabilir
             navigate(`/panel/dersler/${yeniDers._id}/materyal`, { state: { ders: yeniDers, uiPrefs: { renk: form.renk, simge: form.simge, dersKodu: form.dersKodu } } });
         } catch (err) {
-            setError(err.response?.data?.hata || "Ders oluşturulurken bir hata meydana geldi.");
+            const cakisma = dersAdiCakismaMesaji(err);
+            if (cakisma) setAdHatasi(cakisma);
+            else setError(err.response?.data?.hata || "Ders oluşturulurken bir hata meydana geldi.");
         } finally {
             setLoading(false);
         }
@@ -85,29 +90,33 @@ function YeniDersOlustur() {
 
                     <form onSubmit={handleNext} className="space-y-6">
                         <div>
-                            <label className={`block text-sm font-medium mb-1.5 ${textPrimary}`}>Ders Adı <span className="text-red-500">*</span></label>
+                            <label htmlFor="yeni-ders-adi" className={`block text-sm font-medium mb-1.5 ${textPrimary}`}>Ders Adı <span className="text-red-500">*</span></label>
                             <input 
                                 type="text"
+                                id="yeni-ders-adi"
                                 required
                                 value={form.dersAdi}
-                                onChange={(e) => setForm({...form, dersAdi: e.target.value})}
-                                className={`w-full px-4 py-3 rounded-xl border focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-all ${inputBg}`}
+                                aria-invalid={Boolean(adHatasi)}
+                                aria-describedby={adHatasi ? "yeni-ders-adi-hatasi" : undefined}
+                                onChange={(e) => { setAdHatasi(""); setForm({...form, dersAdi: e.target.value}); }}
+                                className={`w-full px-4 py-3 rounded-xl border focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-all ${inputBg} ${adHatasi ? "!border-red-500" : ""}`}
                                 placeholder="Örn: İşletim Sistemleri"
                             />
+                            {adHatasi && <p id="yeni-ders-adi-hatasi" role="alert" className="mt-1.5 text-sm text-red-500">{adHatasi}</p>}
                         </div>
 
                         <div>
                             <label className={`block text-sm font-medium mb-1.5 flex justify-between ${textPrimary}`}>
                                 <span>Ders Açıklaması</span>
-                                <span className={textSecondary}>{form.aciklama.length} / 300</span>
+                                <span className={textSecondary}>{form.aciklama.length} / {DERS_ACIKLAMA_SINIRI}</span>
                             </label>
                             <textarea 
-                                rows="4"
-                                maxLength="300"
+                                rows={2}
+                                maxLength={DERS_ACIKLAMA_SINIRI}
                                 value={form.aciklama}
-                                onChange={(e) => setForm({...form, aciklama: e.target.value})}
+                                onChange={(e) => setForm({...form, aciklama: e.target.value.slice(0, DERS_ACIKLAMA_SINIRI)})}
                                 className={`w-full px-4 py-3 rounded-xl border focus:outline-none focus:ring-2 focus:ring-[#4F46E5] resize-none transition-all ${inputBg}`}
-                                placeholder="İşletim sistemlerinin temel yapıları, süreç yönetimi, bellek yönetimi ve dosya sistemleri."
+                                placeholder="Örn: Süreç ve bellek yönetimi"
                             ></textarea>
                             <p className={`text-[13px] ${textSecondary} mt-2`}>Bu açıklama yapay zekânın konu ağırlıklarını önceliklendirmesine rehberlik eder.</p>
                         </div>
@@ -121,8 +130,7 @@ function YeniDersOlustur() {
                                     className={`w-full px-4 py-3 rounded-xl border focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-all appearance-none ${inputBg}`}
                                 >
                                     <option value="">Dönem Seçin...</option>
-                                    <option value="2026-2027 Güz Dönemi">2026-2027 Güz Dönemi</option>
-                                    <option value="2026-2027 Bahar Dönemi">2026-2027 Bahar Dönemi</option>
+                                    {DERS_DONEMLERI.map(donem => <option key={donem} value={donem}>{donem}</option>)}
                                 </select>
                             </div>
                             <div>
@@ -227,6 +235,7 @@ function YeniDersOlustur() {
                         
                         <DersKarti 
                             ders={form} 
+                            onizleme
                             isDark={isDark} 
                             isMenuOpen={false} 
                             onToggleMenu={null}

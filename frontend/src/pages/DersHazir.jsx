@@ -7,6 +7,7 @@ import DersGorunumSimgesi from "../components/DersGorunumSimgesi";
 import DersDurumRozeti from "../components/DersDurumRozeti";
 import { dersDurumunuGetir } from "../utils/dersHazirlamaSunumu.mjs";
 import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
+import { dersDoneminiGoster } from "../utils/dersFormu.mjs";
 import { CheckBadgeIcon, ArrowRightIcon, BookOpenIcon, DocumentTextIcon, CheckIcon, CpuChipIcon, ListBulletIcon, ChatBubbleBottomCenterTextIcon, PuzzlePieceIcon, SparklesIcon } from "@heroicons/react/24/outline";
 
 function DersHazir() {
@@ -187,7 +188,7 @@ function DersHazir() {
                                     <h3 className={`text-[18px] font-bold ${textPrimary}`}>{ders?.dersAdi || "Ders Adı"}</h3>
                                     {ders?.dersKodu && <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${isDark ? 'bg-white/10 text-[#A7B0C2]' : 'bg-indigo-200 text-indigo-800'}`}>{ders.dersKodu}</span>}
                                 </div>
-                                <p className={`text-[13px] ${textSecondary}`}>Dönem: {ders?.donem || "Belirtilmedi"}</p>
+                                <p className={`text-[13px] ${textSecondary}`}>Dönem: {dersDoneminiGoster(ders?.donem) || "Belirtilmedi"}</p>
                             </div>
                         </div>
                         <DersDurumRozeti isDark={isDark} durum={dersDurumu.durum} baslik={dersDurumu.baslik} />
@@ -400,7 +401,7 @@ function DersHazir() {
                                                     )}
                                                     {ders?.donem && (
                                                         <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${isDark ? 'bg-indigo-500/10 text-[#818CF8]' : 'bg-indigo-500/10 text-[#4F46E5]'}`}>
-                                                            {ders.donem}
+                                                            {dersDoneminiGoster(ders.donem)}
                                                         </span>
                                                     )}
                                                 </div>

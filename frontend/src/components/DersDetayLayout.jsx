@@ -21,6 +21,7 @@ import api from "../api";
 import DersGorunumSimgesi from "./DersGorunumSimgesi";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { performansYuzdesi } from "../utils/dersPerformansSunumu.mjs";
+import { dersDoneminiGoster } from "../utils/dersFormu.mjs";
 import {
     dersDetayTablari,
     dersDetayYolu,
@@ -122,7 +123,7 @@ function DersDetayLayout() {
     const metinAna = isDark ? "text-[#F8FAFC]" : "text-[#0F172A]";
     const metinIkincil = isDark ? "text-[#A7B0C2]" : "text-[#64748B]";
     const kenarlik = isDark ? "border-[#26334A]" : "border-[#E7E5EF]";
-    const altBilgiler = [ders?.dersKodu, ders?.donem].filter(Boolean);
+    const altBilgiler = [ders?.dersKodu, dersDoneminiGoster(ders?.donem)].filter(Boolean);
 
     if (yukleniyor || (ders && String(ders._id).toLowerCase() !== dersId?.toLowerCase() && !hata)) {
         return (

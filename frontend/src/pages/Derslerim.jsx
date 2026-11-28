@@ -43,7 +43,7 @@ function Derslerim() {
     const dersleriGetir = async () => {
         setLoading(true);
         try {
-            const res = await api.get("/dersler", { withCredentials: true });
+            const res = await api.get("/dersler", { withCredentials: true, params: { kartIstatistikleri: 1 } });
             setDersler(res.data.dersler);
             setHata(null);
         } catch (err) {

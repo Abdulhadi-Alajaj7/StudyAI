@@ -15,6 +15,7 @@ import api from "../api";
 import DersKarti from "../components/DersKarti";
 import { DERS_RENKLERI, DERS_SIMGELERI } from "../utils/dersGorunumu";
 import { dersDetayYolu, gecerliDersKimligiMi } from "../utils/dersDetayYollari.mjs";
+import { DERS_ACIKLAMA_SINIRI, DERS_DONEMLERI, dersAdiCakismaMesaji, dersDoneminiGoster } from "../utils/dersFormu.mjs";
 
 function DersDuzenle() {
     const { isDark } = useOutletContext();
@@ -25,6 +26,8 @@ function DersDuzenle() {
     const [yukleniyor, setYukleniyor] = useState(true);
     const [kaydediliyor, setKaydediliyor] = useState(false);
     const [hata, setHata] = useState("");
+    const [adHatasi, setAdHatasi] = useState("");
+    const [ilkDegerler, setIlkDegerler] = useState(null);
 
     const detaydanGeldi = aramaParametreleri.get("donus") === "detay";
     const geriDonusYolu = detaydanGeldi ? dersDetayYolu(dersId) : "/panel/dersler";
@@ -49,11 +52,14 @@ function DersDuzenle() {
                     setHata("Ders bulunamadı.");
                     return;
                 }
+                const donem = dersDoneminiGoster(ders.donem);
+                const duzenlenebilirDonem = DERS_DONEMLERI.includes(donem) ? donem : "";
+                setIlkDegerler({ aciklama: ders.aciklama || "", donem: duzenlenebilirDonem });
                 setForm({
                     _id: ders._id,
                     dersAdi: ders.dersAdi || "",
                     aciklama: ders.aciklama || "",
-                    donem: ders.donem || "",
+                    donem: duzenlenebilirDonem,
                     dersKodu: ders.dersKodu || "",
                     renk: ders.renk || "indigo",
                     simge: ders.simge || "desktop",
@@ -80,11 +86,12 @@ function DersDuzenle() {
 
         setKaydediliyor(true);
         setHata("");
+        setAdHatasi("");
         try {
             const payload = {
                 dersAdi: form.dersAdi.trim(),
-                aciklama: form.aciklama.trim(),
-                donem: form.donem.trim(),
+                ...(form.aciklama !== ilkDegerler.aciklama && { aciklama: form.aciklama }),
+                ...(form.donem !== ilkDegerler.donem && { donem: form.donem }),
                 dersKodu: form.dersKodu.trim(),
                 renk: form.renk,
                 simge: form.simge,
@@ -96,7 +103,9 @@ function DersDuzenle() {
                 state: detaydanGeldi ? { ders: guncelDers } : null,
             });
         } catch (istekHatasi) {
-            setHata(istekHatasi.response?.data?.hata || "Ders güncellenirken bir hata oluştu.");
+            const cakisma = dersAdiCakismaMesaji(istekHatasi);
+            if (cakisma) setAdHatasi(cakisma);
+            else setHata(istekHatasi.response?.data?.hata || "Ders güncellenirken bir hata oluştu.");
         } finally {
             setKaydediliyor(false);
         }
@@ -171,22 +180,25 @@ function DersDuzenle() {
                                 id="ders-adi"
                                 required
                                 value={form.dersAdi}
-                                onChange={(event) => setForm({ ...form, dersAdi: event.target.value })}
-                                className={`w-full rounded-xl border px-4 py-3 outline-none transition focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/20 ${input}`}
+                                aria-invalid={Boolean(adHatasi)}
+                                aria-describedby={adHatasi ? "ders-adi-hatasi" : undefined}
+                                onChange={(event) => { setAdHatasi(""); setForm({ ...form, dersAdi: event.target.value }); }}
+                                className={`w-full rounded-xl border px-4 py-3 outline-none transition focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/20 ${input} ${adHatasi ? "!border-red-500" : ""}`}
                             />
+                            {adHatasi && <p id="ders-adi-hatasi" role="alert" className="mt-1.5 text-sm text-red-500">{adHatasi}</p>}
                         </div>
 
                         <div>
                             <div className="mb-1.5 flex justify-between gap-3">
                                 <label htmlFor="ders-aciklamasi" className={`text-sm font-medium ${metinAna}`}>Ders Açıklaması</label>
-                                <span className={`text-xs ${metinIkincil}`}>{form.aciklama.length} / 300</span>
+                                <span className={`text-xs ${metinIkincil}`}>{form.aciklama.length} / {DERS_ACIKLAMA_SINIRI}</span>
                             </div>
                             <textarea
                                 id="ders-aciklamasi"
-                                rows="4"
-                                maxLength="300"
+                                rows={2}
+                                maxLength={DERS_ACIKLAMA_SINIRI}
                                 value={form.aciklama}
-                                onChange={(event) => setForm({ ...form, aciklama: event.target.value })}
+                                onChange={(event) => setForm({ ...form, aciklama: event.target.value.slice(0, DERS_ACIKLAMA_SINIRI) })}
                                 className={`w-full resize-none rounded-xl border px-4 py-3 outline-none transition focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/20 ${input}`}
                             />
                         </div>
@@ -194,12 +206,15 @@ function DersDuzenle() {
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div>
                                 <label htmlFor="ders-donemi" className={`mb-1.5 block text-sm font-medium ${metinAna}`}>Ders Dönemi</label>
-                                <input
+                                <select
                                     id="ders-donemi"
                                     value={form.donem}
                                     onChange={(event) => setForm({ ...form, donem: event.target.value })}
                                     className={`w-full rounded-xl border px-4 py-3 outline-none transition focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/20 ${input}`}
-                                />
+                                >
+                                    <option value="">Dönem Seçin...</option>
+                                    {DERS_DONEMLERI.map(donem => <option key={donem} value={donem}>{donem}</option>)}
+                                </select>
                             </div>
                             <div>
                                 <label htmlFor="ders-kodu" className={`mb-1.5 block text-sm font-medium ${metinAna}`}>Ders Kodu</label>
