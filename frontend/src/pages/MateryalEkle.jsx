@@ -6,6 +6,7 @@ import { dersDoneminiGoster } from "../utils/dersFormu.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { DOSYA_BOYUT_SINIRLARI, MAKSIMUM_DOSYA_SAYISI, materyalDosyalariniDogrula } from "../utils/materyalDosyalari.mjs";
 import DersOlusturmaAdimlari from "../components/DersOlusturmaAdimlari";
+import DersKarti from "../components/DersKarti";
 import DersHazirlamaEkrani from "../components/DersHazirlamaEkrani";
 import { CloudArrowUpIcon, ArrowRightIcon, CpuChipIcon, DocumentIcon, TrashIcon, ArrowPathIcon } from "@heroicons/react/24/outline";
 
@@ -386,8 +387,8 @@ function MateryalEkle() {
                 </div>
 
                 {/* Info Area - Right */}
-                <div className="xl:col-span-1">
-                    <div className={`p-6 rounded-2xl border ${isDark ? 'bg-[#10192C] border-[#26334A]' : 'bg-[#F8F7FC] border-[#E7E5EF]'} h-full flex flex-col`}>
+                <div className="xl:col-span-1 flex flex-col gap-6">
+                    <div className={`p-6 rounded-2xl border ${isDark ? 'bg-[#10192C] border-[#26334A]' : 'bg-[#F8F7FC] border-[#E7E5EF]'} flex flex-1 flex-col`}>
                         <div className="flex items-center gap-3 mb-4">
                             <div className="w-10 h-10 rounded-lg bg-indigo-500/10 flex items-center justify-center shrink-0">
                                 <CpuChipIcon className="w-5 h-5 text-[#4F46E5]" />
@@ -438,6 +439,10 @@ function MateryalEkle() {
                             <span>{materyaller.some(m => m.durum === 'isleniyor' || m.durum === 'yuklendi') ? 'Aktif' : 'Beklemede'}</span>
                         </div>
                     </div>
+                    {ders && materyallerYuklendi && <section aria-label="Ders kartı önizlemesi">
+                        <h3 className={`mb-3 text-lg font-bold ${textPrimary}`}>Önizleme</h3>
+                        <DersKarti ders={{ ...ders, materyalSayisi: materyaller.length }} isDark={isDark} onizleme />
+                    </section>}
                 </div>
             </div>
 

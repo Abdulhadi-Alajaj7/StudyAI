@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useOutletContext, useNavigate, useLocation, useParams } from "react-router-dom";
 import api from "../api";
 import DersOlusturmaAdimlari from "../components/DersOlusturmaAdimlari";
+import DersKarti from "../components/DersKarti";
 import KonuHaritasiBolumu from "../components/KonuHaritasiBolumu";
 import DersGorunumSimgesi from "../components/DersGorunumSimgesi";
 import DersDurumRozeti from "../components/DersDurumRozeti";
@@ -20,6 +21,7 @@ function DersHazir() {
     const [ders, setDers] = useState(location.state?.ders || null);
     const [onaylananDersId, setOnaylananDersId] = useState(null);
     const [onayHatasi, setOnayHatasi] = useState("");
+    const [onizleme, setOnizleme] = useState(null);
 
     // Konu Haritası Durumları
     const [konuHaritasi, setKonuHaritasi] = useState(null);
@@ -133,6 +135,25 @@ function DersHazir() {
         };
     }, [dersId, konuHaritasi?.durum, guncelMi, haritaOlusturuluyor]);
 
+    const haritaHazir = konuHaritasi?.durum === "hazir" && guncelMi;
+    useEffect(() => {
+        if (!dersId || onaylananDersId !== dersId || haritaYukleniyor) return;
+        let aktif = true;
+        api.get("/dersler", { withCredentials: true, params: { kartIstatistikleri: 1 } })
+            .then(({ data }) => {
+                const kartDersi = data.dersler.find(d => d._id === dersId);
+                if (!kartDersi?.kartIstatistikleri || !Number.isFinite(kartDersi.materyalSayisi)) {
+                    throw new Error("Ders kartı verisi eksik.");
+                }
+                if (aktif) setOnizleme({ dersId, ders: kartDersi });
+            })
+            .catch(() => {
+                if (aktif) setOnizleme({ dersId, hata: true });
+            });
+        return () => { aktif = false; };
+    }, [dersId, onaylananDersId, haritaYukleniyor, haritaHazir]);
+
+    const derseGit = () => navigate(dersDetayYolu(dersId), { state: ders ? { ders } : null });
     const cardBg = isDark ? "bg-[#162137] border-[#26334A]" : "bg-white border-[#E7E5EF]";
     const textPrimary = isDark ? "text-[#F8FAFC]" : "text-[#0F172A]";
     const textSecondary = isDark ? "text-[#A7B0C2]" : "text-[#64748B]";
@@ -362,7 +383,7 @@ function DersHazir() {
                             </button>
                             <button
                                 type="button"
-                                onClick={() => navigate(dersDetayYolu(dersId), { state: ders ? { ders } : null })}
+                                onClick={derseGit}
                                 disabled={!dersId}
                                 className={`w-full sm:w-auto flex items-center justify-center gap-2 px-8 py-3 rounded-xl font-medium transition-colors bg-[#4F46E5] text-white hover:bg-[#4338CA] ${!dersId ? "opacity-50 cursor-not-allowed" : ""}`}
                             >
@@ -387,58 +408,16 @@ function DersHazir() {
                                 <p className={`text-[13px] ${textSecondary} mt-1`}>Ders kartının Derslerim sayfasındaki görünümü</p>
                             </div>
 
-                            <div className={`p-5 rounded-2xl border ${cardBg}`}>
-                                <div className="flex flex-col">
-                                    <div className="flex items-start justify-between mb-4">
-                                        <div className="flex items-center gap-3">
-                                            <DersGorunumSimgesi renk={ders?.renk} simge={ders?.simge} isDark={isDark} />
-                                            <div>
-                                                <div className="flex gap-1.5 mb-1">
-                                                    {ders?.dersKodu && (
-                                                        <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${isDark ? 'bg-white/10 text-white' : 'bg-black/5 text-[#0F172A]'}`}>
-                                                            {ders.dersKodu}
-                                                        </span>
-                                                    )}
-                                                    {ders?.donem && (
-                                                        <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${isDark ? 'bg-indigo-500/10 text-[#818CF8]' : 'bg-indigo-500/10 text-[#4F46E5]'}`}>
-                                                            {dersDoneminiGoster(ders.donem)}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <h3 className={`text-[18px] font-bold line-clamp-1 ${textPrimary}`}>{ders?.dersAdi || "Ders Adı"}</h3>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <p className={`text-[13px] line-clamp-2 ${textSecondary} mb-5 h-10`}>
-                                        {ders?.aciklama || "Ders açıklaması burada görüntülenecek."}
-                                    </p>
-
-                                    <div className={`flex items-center gap-2 px-3 py-2 rounded-lg border border-dashed mb-5 ${isDark ? 'border-[#26334A] bg-[#0B1120]' : 'border-[#E7E5EF] bg-[#F8F7FC]'}`}>
-                                        <BookOpenIcon className={`w-4 h-4 ${textSecondary}`} />
-                                        <span className={`text-[12px] font-medium ${textSecondary}`}>
-                                            {materyalSayisi > 0 ? `${materyalSayisi} Materyal eklendi` : "Henüz materyal eklenmedi"}
-                                        </span>
-                                    </div>
-
-                                    <div className="mb-4">
-                                        <div className="flex items-center justify-between text-[12px] font-medium mb-1.5">
-                                            <span className={textSecondary}>Müfredat İlerlemesi</span>
-                                            <span className={textPrimary}>%0</span>
-                                        </div>
-                                        <div className={`w-full h-1.5 rounded-full ${isDark ? 'bg-[#26334A]' : 'bg-[#E7E5EF]'}`}></div>
-                                    </div>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => navigate(dersDetayYolu(dersId), { state: ders ? { ders } : null })}
-                                        disabled={!dersId}
-                                        className={`w-full py-2.5 rounded-xl text-[13px] font-medium border flex items-center justify-center gap-1.5 transition-colors ${isDark ? 'border-[#6366F1] bg-[#4F46E5] text-white hover:border-[#818CF8] hover:bg-[#4338CA]' : 'border-[#4F46E5] bg-[#4F46E5] text-white hover:border-[#4338CA] hover:bg-[#4338CA]'} ${!dersId ? "opacity-50 cursor-not-allowed" : ""}`}
-                                    >
-                                        Derse Git <ArrowRightIcon className="w-3.5 h-3.5" />
-                                    </button>
+                            {onizleme?.dersId === dersId && onizleme.ders ? (
+                                <DersKarti ders={onizleme.ders} isDark={isDark} onizleme onClick={derseGit} />
+                            ) : (
+                                <div className={`rounded-2xl border p-5 ${cardBg} ${textSecondary}`}
+                                    role={onizleme?.dersId === dersId && onizleme.hata ? "alert" : "status"}>
+                                    {onizleme?.dersId === dersId && onizleme.hata
+                                        ? "Ders kartı istatistikleri yüklenemedi."
+                                        : "Ders kartı yükleniyor…"}
                                 </div>
-                            </div>
+                            )}
                         </div>
 
                         {/* Sonraki Adım */}

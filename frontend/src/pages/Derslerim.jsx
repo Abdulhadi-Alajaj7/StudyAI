@@ -9,10 +9,12 @@ import {
     MagnifyingGlassIcon, 
     BookOpenIcon, 
     ChartPieIcon,
-    CalendarDaysIcon,
+    AcademicCapIcon,
+    ClipboardDocumentCheckIcon,
     TrashIcon,
 } from "@heroicons/react/24/outline";
 import DersKarti from "../components/DersKarti";
+import { performansSayisi, performansYuzdesi } from "../utils/dersPerformansSunumu.mjs";
 
 function Derslerim() {
     const { isDark } = useOutletContext();
@@ -60,6 +62,20 @@ function Derslerim() {
     const filtreliDersler = dersler.filter(d => 
         d.dersAdi.toLowerCase().includes(aramaMetni.toLowerCase())
     );
+    const hakimiyetler = dersler.map(ders => ders.kartIstatistikleri?.genelHakimiyet?.yuzde).filter(Number.isFinite);
+    const ortalama = hakimiyetler.length
+        ? performansYuzdesi(hakimiyetler.reduce((toplam, yuzde) => toplam + yuzde, 0) / hakimiyetler.length)
+        : "Yeterli Veri Yok";
+    const tamamlananTestler = dersler.reduce((toplam, ders) => toplam + (ders.kartIstatistikleri?.testSayisi ?? 0), 0);
+    const istatistikler = [
+        ["Toplam Ders", performansSayisi.format(dersler.length), "Kayıtlı ders", AcademicCapIcon,
+            isDark ? "bg-violet-500/25 text-violet-200" : "bg-violet-100 text-violet-700", textPrimary],
+        ["Ortalama Hâkimiyet", ortalama, `${hakimiyetler.length} / ${dersler.length} ders değerlendirildi`, ChartPieIcon,
+            isDark ? "bg-cyan-500/25 text-cyan-300" : "bg-cyan-100 text-cyan-700",
+            hakimiyetler.length ? (isDark ? "text-cyan-300" : "text-cyan-700") : textSecondary],
+        ["Tamamlanan Testler", performansSayisi.format(tamamlananTestler), "Normal ve adaptif testler", ClipboardDocumentCheckIcon,
+            isDark ? "bg-emerald-500/25 text-emerald-300" : "bg-emerald-100 text-emerald-700", textPrimary]
+    ];
 
     const silOnayAc = (ders) => {
         setSilinecekDers(ders);
@@ -111,43 +127,28 @@ function Derslerim() {
                 </button>
             </div>
 
-            {/* Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                {/* 1. Aktif Dersler */}
-                <div className={`p-6 rounded-2xl border ${cardBg} flex items-center gap-5 transition-colors`}>
-                    <div className="w-12 h-12 rounded-xl bg-indigo-500/10 flex items-center justify-center shrink-0">
-                        <BookOpenIcon className="w-6 h-6 text-[#4F46E5]" />
-                    </div>
-                    <div>
-                        <p className={`text-[13px] font-semibold tracking-wide uppercase ${textSecondary} mb-1`}>Kayıtlı Dersler</p>
-                        <p className={`text-[24px] font-bold ${textPrimary}`}>
-                            {loading ? "-" : dersler.length} Aktif Ders
-                        </p>
-                    </div>
-                </div>
-
-                {/* 2. Ortalama Hakimiyet */}
-                <div className={`p-6 rounded-2xl border ${cardBg} flex items-center gap-5 transition-colors`}>
-                    <div className="w-12 h-12 rounded-xl bg-cyan-500/10 flex items-center justify-center shrink-0">
-                        <ChartPieIcon className="w-6 h-6 text-cyan-500" />
-                    </div>
-                    <div>
-                        <p className={`text-[13px] font-semibold tracking-wide uppercase ${textSecondary} mb-1`}>Ortalama Hakimiyet</p>
-                        <p className={`text-[24px] font-bold ${textPrimary}`}>Henüz veri yok</p>
-                    </div>
-                </div>
-
-                {/* 3. Yaklaşan Sınavlar */}
-                <div className={`p-6 rounded-2xl border ${cardBg} flex items-center gap-5 transition-colors`}>
-                    <div className="w-12 h-12 rounded-xl bg-orange-500/10 flex items-center justify-center shrink-0">
-                        <CalendarDaysIcon className="w-6 h-6 text-orange-500" />
-                    </div>
-                    <div>
-                        <p className={`text-[13px] font-semibold tracking-wide uppercase ${textSecondary} mb-1`}>Takvim Durumu</p>
-                        <p className={`text-[24px] font-bold ${textPrimary}`}>Henüz veri yok</p>
-                    </div>
-                </div>
-            </div>
+            <dl aria-label="Ders istatistikleri" aria-busy={loading}
+                className="mb-8 grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {istatistikler.map(istatistik => {
+                    const [baslik, deger, aciklama, Icon, simgeRengi, degerRengi] = istatistik;
+                    return (
+                        <div key={baslik} className={`relative flex min-h-20 flex-col justify-center rounded-2xl border py-3.5 pl-20 pr-4 ${cardBg}`}>
+                            <dt className={`text-xs font-semibold ${textSecondary}`}>
+                                <span aria-hidden="true" className={`absolute left-5 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-xl ${simgeRengi}`}>
+                                    <Icon className="size-6" />
+                                </span>
+                                {baslik}
+                            </dt>
+                            <dd className={`mt-0.5 text-xl font-extrabold leading-tight tabular-nums ${loading || hata ? textSecondary : degerRengi}`}>
+                                {loading ? "—" : hata ? "Yüklenemedi" : deger}
+                            </dd>
+                            <dd className={`mt-0.5 text-xs ${textSecondary}`}>
+                                {loading ? "Yükleniyor…" : hata ? "İstatistik alınamadı" : aciklama}
+                            </dd>
+                        </div>
+                    );
+                })}
+            </dl>
 
             {/* Toolbar */}
             <div className={`p-4 rounded-2xl border ${cardBg} mb-8 flex flex-col md:flex-row gap-4 items-center justify-between`}>

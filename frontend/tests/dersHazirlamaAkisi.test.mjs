@@ -58,13 +58,11 @@ test("hazırlama modalı materyal sayfasının üzerinde açılır; arka plan et
     assert.doesNotMatch(kaynak, /if \(hazirlaniyor[^}]*return <DersHazirlamaEkrani/);
 });
 
-test("hazır sayfası yan kartında ek durum alanı yoktur; mevcut butonun yerleşimi ve eylemi korunur", async () => {
+test("hazır sayfası önizlemesinde ortak kart ve mevcut derse git eylemi kullanılır", async () => {
     const hazir = await readFile(new URL("../src/pages/DersHazir.jsx", import.meta.url), "utf8");
     const kart = hazir.slice(hazir.indexOf("{/* Önizleme Kartı */}"), hazir.indexOf("{/* Sonraki Adım */}"));
     assert.doesNotMatch(kart, /DersDurumRozeti|aria-label="Ders durumu"/);
-    assert.match(kart, /w-full py-2\.5 rounded-xl text-\[13px\]/);
-    assert.match(kart, /onClick=\{\(\) => navigate\(dersDetayYolu\(dersId\)/);
-    assert.match(kart, /Derse Git <ArrowRightIcon/);
-    assert.match(kart, /bg-\[#4F46E5\] text-white/);
-    assert.match(kart, /hover:bg-\[#4338CA\]/);
+    assert.match(kart, /<DersKarti ders=\{onizleme\.ders\} isDark=\{isDark\} onizleme onClick=\{derseGit\}/);
+    assert.match(hazir, /const derseGit = \(\) => navigate\(dersDetayYolu\(dersId\)/);
+    assert.doesNotMatch(kart, /onToggleMenu|onEdit|onDelete/);
 });
