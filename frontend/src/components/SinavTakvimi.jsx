@@ -1,12 +1,7 @@
 import { Link } from "react-router-dom";
 import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
-import { sinavTurleri, takvimAyiniYaz, takvimAyiKaydir, takvimGununuYaz, takvimHucreleri } from "../utils/sinavYardimcilari.mjs";
-
-const haftaGunleri = [
-    ["Pt", "Pazartesi"], ["Sa", "Salı"], ["Ça", "Çarşamba"], ["Pe", "Perşembe"],
-    ["Cu", "Cuma"], ["Ct", "Cumartesi"], ["Pz", "Pazar"],
-];
+import { haftaGunleri, sinavTurleri, takvimAyiniYaz, takvimAyiKaydir, takvimGununuYaz, takvimHucreleri } from "../utils/sinavYardimcilari.mjs";
 
 export default function SinavTakvimi({ bugun, secili, onSec, sinavGunleri, dersler }) {
     const seciliSinavlar = sinavGunleri.get(secili) ?? [];

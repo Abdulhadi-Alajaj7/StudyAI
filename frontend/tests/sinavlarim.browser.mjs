@@ -90,7 +90,10 @@ try {
     let sayac = 0;
     ws.onmessage = ({ data }) => {
         const mesaj = JSON.parse(data);
-        if (mesaj.method === "Runtime.exceptionThrown") hatalar.push(mesaj.params.exceptionDetails.text);
+        if (mesaj.method === "Runtime.exceptionThrown") {
+            const { exception, text } = mesaj.params.exceptionDetails;
+            hatalar.push(exception?.description ?? text);
+        }
         const istek = bekleyen.get(mesaj.id);
         if (istek) {
             bekleyen.delete(mesaj.id);
@@ -121,7 +124,8 @@ try {
             if (await degerlendir(`Boolean(${ifade})`)) return;
             await bekle(100);
         }
-        throw new Error(`Arayüz bekleme sınırı ${ifade}`);
+        const durum = await degerlendir("({ path: location.pathname, metin: document.body?.innerText.slice(0, 300) })");
+        throw new Error(`Arayüz bekleme sınırı ${ifade} ${JSON.stringify({ durum, hatalar })}`);
     };
     const ac = (tema = "dark") => cdp("Page.navigate", { url: `${origin}/panel/sinavlarim?theme=${tema}` });
     const tikla = (secici) => degerlendir(`document.querySelector(${JSON.stringify(secici)}).click()`);
@@ -137,6 +141,26 @@ try {
     const istatistik = () => degerlendir("[...document.querySelectorAll('.sinav-istatistik dd')].map(e => Number(e.textContent))");
     const metinVar = (metin) => beklenen(`${sayfa}?.innerText.includes(${JSON.stringify(metin)})`);
     const acikModal = "document.querySelector('dialog[open]')";
+    const tus = async (key, windowsVirtualKeyCode) => {
+        for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode });
+    };
+    const tarihDugmesi = "[aria-label='Takvimden tarih seç']";
+    const tarihGun = (tarih) => `#sinav-tarih-takvim [data-tarih='${tarih}']`;
+    const hatirlatmaDugmesi = "dialog button[name=hatirlaticiGun]";
+    const formYerlesimi = () => degerlendir(`(() => {
+        const d = ${acikModal}, govde = d.querySelector('.sinav-modal-govde');
+        return [...['#sinav-saat', '#sinav-notlar', '.sinav-hatirlatici', 'footer'].map(s => d.querySelector(s).getBoundingClientRect().top),
+            d.getBoundingClientRect().height, govde.scrollHeight, govde.scrollTop];
+    })()`);
+    const panelGorunur = (id) => degerlendir(`(() => {
+        const d = ${acikModal}, p = document.getElementById(${JSON.stringify(id)});
+        const modal = d.getBoundingClientRect(), kutu = p.getBoundingClientRect();
+        return getComputedStyle(p).position === 'fixed' && kutu.left >= modal.left && kutu.right <= modal.right &&
+            kutu.top >= modal.top && kutu.bottom <= modal.bottom &&
+            p.contains(document.elementFromPoint(kutu.left + kutu.width / 2, kutu.top + kutu.height / 2));
+    })()`);
+    const anaTakvim = ".sinavlar-sayfa > .sinav-iki-sutun [aria-labelledby='sinav-takvimi-baslik']";
+    const takvimRengi = (durum) => degerlendir(`getComputedStyle(document.querySelector(${JSON.stringify(`${anaTakvim} ${durum}`)})).backgroundColor`);
 
     await ekranBoyutu(1440, 950);
     dersVar = false;
@@ -147,6 +171,15 @@ try {
     await metinVar("İlk Sınavını Ekle");
     assert.deepEqual(await istatistik(), [0, 0, 0, 0]);
     assert.equal(await degerlendir("document.querySelector('.sinav-takvim-gun[aria-current=date]').textContent.trim()"), "31");
+    const bugunRengi = await takvimRengi("[aria-current=date]");
+    assert.equal(bugunRengi, "rgb(81, 60, 221)");
+    await tikla(`${anaTakvim} [aria-label='Sonraki ay']`);
+    await metinVar("Ocak 2027");
+    assert.notEqual(await takvimRengi("[aria-pressed=true]"), bugunRengi);
+    await tikla(`${anaTakvim} .sinav-takvim-gun:nth-of-type(5)`);
+    assert.notEqual(await takvimRengi("[aria-pressed=true]"), bugunRengi);
+    await tikla(`${anaTakvim} [aria-label='Önceki ay']`);
+    assert.equal(await takvimRengi("[aria-current=date]"), bugunRengi);
     await dugme("İlk Sınavını Ekle");
     await beklenen(acikModal);
     assert.equal(await degerlendir("document.activeElement.id"), "sinav-ders");
@@ -158,13 +191,49 @@ try {
     await dugme("Yeni Sınav Ekle");
     await dugme("Sınav Oluştur", "dialog");
     await beklenen("document.querySelector('#sinav-ders[aria-invalid=true]')");
-    await yaz("#sinav-ders", dersler[0]._id);
+    await tikla("#sinav-ders");
+    await beklenen("document.activeElement.getAttribute('role') === 'combobox'");
+    await yaz("dialog [role=combobox]", "ISIK VE OLCUM");
+    await beklenen("document.querySelectorAll('#sinav-ders-listesi [role=option]').length === 1");
+    await tus("ArrowDown", 40);
+    assert.equal(await degerlendir("document.activeElement.getAttribute('aria-activedescendant')"), `sinav-ders-secenek-${dersler[0]._id}`);
+    await tus("Enter", 13);
+    await beklenen("!document.querySelector('#sinav-ders-listesi') && document.activeElement.id === 'sinav-ders'");
     await yaz("#sinav-tarih", "31.02.2026");
     await dugme("Sınav Oluştur", "dialog");
     await metinVar("Geçerli bir tarih gir");
-    await yaz("#sinav-tarih", "31.12.2026");
+    const olusturmaYerlesimi = await formYerlesimi();
+    await tikla(tarihDugmesi);
+    assert.deepEqual(await formYerlesimi(), olusturmaYerlesimi);
+    assert.ok(await panelGorunur("sinav-tarih-takvim"));
+    await beklenen("document.activeElement.dataset.tarih === '2026-12-31'");
+    await tus("ArrowRight", 39);
+    await beklenen("document.activeElement.dataset.tarih === '2027-01-01'");
+    await tus("Escape", 27);
+    await beklenen(`${acikModal} && !document.querySelector('#sinav-tarih-takvim') && document.activeElement.getAttribute('aria-label') === 'Takvimden tarih seç'`);
+    await tikla(tarihDugmesi);
+    await degerlendir("document.querySelector('#sinav-notlar').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
+    await beklenen("!document.querySelector('#sinav-tarih-takvim')");
+    await tikla(tarihDugmesi);
+    await yaz("#sinav-tarih-takvim [aria-label=Yıl]", "2040");
+    await degerlendir("document.querySelector('#sinav-tarih-takvim [aria-label=Yıl]').focus()");
+    await tus("Enter", 13);
+    await yaz("#sinav-tarih-takvim [aria-label=Ay]", "02");
+    await tikla(tarihGun("2040-02-29"));
+    assert.equal(await degerlendir("document.querySelector('#sinav-tarih').value"), "29.02.2040");
+    await tikla(tarihDugmesi);
+    await dugme("Bugün", "#sinav-tarih-takvim");
+    assert.equal(await degerlendir("document.querySelector('#sinav-tarih').value"), "31.12.2026");
     await yaz("#sinav-notlar", "Derslik 42");
-    await yaz("dialog select[name=hatirlaticiGun]", "3");
+    await tikla(hatirlatmaDugmesi);
+    assert.ok(await panelGorunur("sinav-hatirlatma-secenekleri"));
+    assert.deepEqual(await degerlendir("[...document.querySelectorAll('#sinav-hatirlatma-secenekleri [role=option]')].map(e => e.textContent.trim())"),
+        ["Sınav günü", "1 gün önce", "3 gün önce", "1 hafta önce"]);
+    await beklenen("document.activeElement.getAttribute('aria-selected') === 'true'");
+    await tus("ArrowDown", 40);
+    await beklenen("document.activeElement.textContent.trim() === '3 gün önce'");
+    await tus("Enter", 13);
+    await beklenen("!document.querySelector('#sinav-hatirlatma-secenekleri') && document.activeElement.name === 'hatirlaticiGun'");
     hata = "POST";
     await dugme("Sınav Oluştur", "dialog");
     await metinVar("İşlem sırasında bir sorun oluştu.");
@@ -179,16 +248,28 @@ try {
     assert.equal(await degerlendir("document.querySelector('.sinav-karti a').getAttribute('href')"), `/dersler/${dersler[0]._id}`);
 
     await dugme("Yeni Sınav Ekle");
-    await yaz("#sinav-ders", dersler[1]._id);
+    await tikla("#sinav-ders");
+    await yaz("dialog [role=combobox]", "yok");
+    await metinVar("Aramana uygun ders bulunamadı.");
+    await degerlendir("document.querySelector('#sinav-saat').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
+    await beklenen("!document.querySelector('#sinav-ders-listesi')");
+    await tikla("#sinav-ders");
+    await tikla(`#sinav-ders-secenek-${dersler[1]._id}`);
     await tikla("label.sinav-tur-secimi:has([value=final]) span");
     await yaz("#sinav-saat", "08:00");
     await tikla("#sinav-hatirlatici");
-    assert.equal(await degerlendir("!!document.querySelector('dialog select[name=hatirlaticiGun]')"), false);
+    assert.equal(await degerlendir(`!!document.querySelector(${JSON.stringify(hatirlatmaDugmesi)})`), false);
     await dugme("Sınav Oluştur", "dialog");
     await kartAdedi(2);
     assert.equal(await degerlendir("document.querySelector('.sinav-en-yakin h3').textContent"), "İstatistik");
     assert.equal(await degerlendir("document.querySelectorAll('.sinav-takvim-gundem li').length"), 2);
+    assert.ok(await degerlendir("document.querySelector('.sinav-takvim-gun[aria-current=date].sinavli .sinav-takvim-nokta') !== null"));
     assert.equal(gonderilenler[1].hatirlaticiGun, null);
+    await tikla("article .sinav-islemler > button");
+    await dugme("Düzenle");
+    assert.equal(await degerlendir("document.querySelector('#sinav-saat').value"), "08:00");
+    assert.equal(await degerlendir("document.querySelector('#sinav-hatirlatici').checked"), false);
+    await dugme("Vazgeç", "dialog");
 
     await yaz("input[type=search]", "ISIK VE OLCUM");
     await kartAdedi(1);
@@ -201,16 +282,26 @@ try {
     await kartAdedi(1);
     await tikla("article .sinav-islemler > button");
     await dugme("Düzenle");
+    assert.equal(await degerlendir("document.querySelector('#sinav-ders-deger').textContent"), "Işık ve Ölçüm");
+    assert.equal(await degerlendir("document.querySelector('dialog [name=tur]:checked').value"), "vize");
     assert.equal(await degerlendir("document.querySelector('#sinav-tarih').value"), "31.12.2026");
     assert.equal(await degerlendir("document.querySelector('#sinav-notlar').value"), "Derslik 42");
+    assert.equal(await degerlendir("document.querySelector('dialog [name=hatirlaticiGun]').value"), "3");
     await yaz("#sinav-tarih", "01.01.2027");
     await dugme("Vazgeç", "dialog");
     await metinVar("Vize · 31 Aralık 2026");
     await tikla("article .sinav-islemler > button");
     await dugme("Düzenle");
-    await yaz("#sinav-tarih", "01.01.2027");
+    const duzenlemeYerlesimi = await formYerlesimi();
+    await tikla(tarihDugmesi);
+    assert.deepEqual(await formYerlesimi(), duzenlemeYerlesimi);
+    await tikla("#sinav-tarih-takvim [aria-label='Sonraki ay']");
+    await tikla(tarihGun("2027-01-01"));
+    await tikla(hatirlatmaDugmesi);
+    await dugme("Sınav günü", "#sinav-hatirlatma-secenekleri");
     await dugme("Değişiklikleri Kaydet", "dialog");
     await metinVar("Sınav başarıyla güncellendi.");
+    assert.equal(gonderilenler.at(-1).hatirlaticiGun, 0);
     await metinVar("Ocak 2027");
     assert.equal(await degerlendir("document.querySelectorAll('.sinav-takvim-gundem li').length"), 1);
     await tikla("[aria-label='Önceki ay']");
@@ -218,6 +309,10 @@ try {
 
     await degerlendir("window.sinavTestAniniDegistir('2026-12-31T21:00:00Z')");
     await beklenen("document.querySelector('.sinav-istatistik:last-child dd').textContent === '1'");
+    await beklenen(`!document.querySelector(${JSON.stringify(`${anaTakvim} [aria-current=date]`)})`);
+    await tikla(`${anaTakvim} [aria-label='Sonraki ay']`);
+    assert.equal(await takvimRengi("[aria-current=date]"), bugunRengi);
+    await tikla(`${anaTakvim} [aria-label='Önceki ay']`);
     assert.deepEqual(await istatistik(), [2, 1, 1, 1]);
     await yaz("select[aria-label='Derse göre filtrele']", "");
     await dugme("Geçmiş (1)");
@@ -233,17 +328,29 @@ try {
     assert.deepEqual(await istatistik(), [1, 1, 1, 0]);
     assert.equal(await degerlendir("document.querySelector('.sinav-takvim-gun.sinavli')"), null);
 
-    await ekranBoyutu(390, 650, true);
+    await ekranBoyutu(360, 590, true);
+    dersler.push(...Array.from({ length: 8 }, (_, i) => ({ _id: String(i + 3).repeat(24), dersAdi: `Uzun ders adı ${i} `.repeat(8), simge: "desktop" })));
     await ac("light");
     await kartAdedi(1);
     await dugme("Yeni Sınav Ekle");
     await beklenen(acikModal);
+    await tikla("#sinav-ders");
+    assert.ok(await degerlendir("(() => { const l = document.querySelector('#sinav-ders-listesi'); return l.scrollHeight > l.clientHeight && getComputedStyle(l, '::-webkit-scrollbar').width === '6px'; })()"));
+    await tus("Escape", 27);
+    const mobilYerlesim = await formYerlesimi();
+    await tikla(tarihDugmesi);
+    assert.deepEqual(await formYerlesimi(), mobilYerlesim);
+    assert.ok(await panelGorunur("sinav-tarih-takvim"));
     assert.ok(await degerlendir(`(() => {
-        const d = ${acikModal}, govde = d.querySelector('.sinav-modal-govde'), alt = d.querySelector('footer');
+        const d = ${acikModal}, alt = d.querySelector('footer');
         return document.documentElement.scrollWidth <= innerWidth && d.getBoundingClientRect().width < innerWidth &&
-            govde.scrollHeight > govde.clientHeight && alt.getBoundingClientRect().bottom <= innerHeight &&
+            alt.getBoundingClientRect().bottom <= innerHeight &&
             getComputedStyle(d).colorScheme === 'light';
     })()`));
+    await dugme("Temizle", "#sinav-tarih-takvim");
+    assert.equal(await degerlendir("document.querySelector('#sinav-tarih').value"), "");
+    await tikla(hatirlatmaDugmesi);
+    assert.ok(await panelGorunur("sinav-hatirlatma-secenekleri"));
     assert.deepEqual(hatalar, []);
     console.log("Sınavlarım Chromium senaryoları başarılı.");
 } finally {

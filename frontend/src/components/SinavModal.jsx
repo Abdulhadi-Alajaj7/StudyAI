@@ -3,7 +3,8 @@ import {
     AcademicCapIcon, ArrowPathIcon, BellIcon, CalendarDaysIcon, ClipboardDocumentListIcon, ClockIcon,
     DocumentTextIcon, ExclamationTriangleIcon, InformationCircleIcon, PlusIcon, XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { formTarihiniOku, formTarihiniYaz, hatirlatmaGunleri, sinavNotSiniri, sinavTurleri } from "../utils/sinavYardimcilari.mjs";
+import { formTarihiniOku, formTarihiniYaz, sinavNotSiniri, sinavTurleri } from "../utils/sinavYardimcilari.mjs";
+import { SinavDersSecici, SinavHatirlatmaSecici, SinavTarihSecici } from "./SinavFormSecicileri";
 
 const turSimgeleri = { vize: ClipboardDocumentListIcon, final: AcademicCapIcon, butunleme: ArrowPathIcon, quiz: DocumentTextIcon };
 
@@ -53,7 +54,7 @@ function AlanHatasi({ alan, hatalar }) {
     return hatalar[alan] && <p className="sinav-alan-hatasi" id={hataKimligi(alan)} role="alert">{hatalar[alan]}</p>;
 }
 
-export function SinavFormModal({ sinav, dersler, bugun, onKaydet, ...kabuk }) {
+export function SinavFormModal({ sinav, dersler, bugun, sinavGunleri, onKaydet, ...kabuk }) {
     const [form, setForm] = useState(() => ({
         dersId: sinav?.dersId ?? (dersler.length === 1 ? dersler[0]._id : ""),
         tur: sinav?.tur ?? "vize",
@@ -67,8 +68,6 @@ export function SinavFormModal({ sinav, dersler, bugun, onKaydet, ...kabuk }) {
     const [hata, setHata] = useState("");
     const [mesgul, setMesgul] = useState(false);
     const islemVar = useRef(false);
-    const tarihSecici = useRef(null);
-    const tarihAlani = useRef(null);
 
     function degistir(alan, deger) {
         setForm((onceki) => ({ ...onceki, [alan]: deger }));
@@ -123,15 +122,9 @@ export function SinavFormModal({ sinav, dersler, bugun, onKaydet, ...kabuk }) {
                 <div className="sinav-modal-govde">
                     <fieldset className="sinav-form-alanlari" disabled={mesgul}>
                         <div>
-                            <label htmlFor="sinav-ders">Ders Seçimi <span className="sinav-zorunlu" aria-hidden="true">*</span></label>
-                            <div className="sinav-ikonlu-alan">
-                                <AcademicCapIcon aria-hidden="true" />
-                                <select id="sinav-ders" name="dersId" value={form.dersId} data-ilk-odak required {...alanDurumu("dersId", "sinav-ders-yardim")}
-                                    onChange={(event) => degistir("dersId", event.target.value)}>
-                                    <option value="" disabled>Ders seç</option>
-                                    {dersler.map((ders) => <option key={ders._id} value={ders._id}>{ders.dersAdi}</option>)}
-                                </select>
-                            </div>
+                            <label id="sinav-ders-etiket" htmlFor="sinav-ders">Ders Seçimi <span className="sinav-zorunlu" aria-hidden="true">*</span></label>
+                            <SinavDersSecici dersler={dersler} deger={form.dersId} isDark={kabuk.tema === "koyu"}
+                                alanDurumu={alanDurumu("dersId", "sinav-ders-yardim")} onSec={(id) => degistir("dersId", id)} />
                             <p className="sinav-yardim" id="sinav-ders-yardim">Sınavın ait olduğu dersi seç.</p>
                             <AlanHatasi alan="dersId" hatalar={hatalar} />
                         </div>
@@ -153,17 +146,8 @@ export function SinavFormModal({ sinav, dersler, bugun, onKaydet, ...kabuk }) {
                         <div className="sinav-tarih-saat">
                             <div>
                                 <label htmlFor="sinav-tarih">Sınav Tarihi <span className="sinav-zorunlu" aria-hidden="true">*</span></label>
-                                <div className="sinav-tarih-alani">
-                                    <input ref={tarihAlani} id="sinav-tarih" name="tarih" placeholder="GG.AA.YYYY" maxLength={10} required
-                                        value={form.tarih} onChange={(event) => degistir("tarih", event.target.value)} {...alanDurumu("tarih")} />
-                                    <input ref={tarihSecici} type="date" tabIndex={-1} aria-hidden="true" className="sinav-yerel-takvim"
-                                        min="1000-01-01" max="9999-12-31" value={formTarihiniOku(form.tarih)}
-                                        onChange={(event) => degistir("tarih", formTarihiniYaz(event.target.value))} />
-                                    <button type="button" className="sinav-ikon-dugme" aria-label="Takvimden tarih seç"
-                                        onClick={() => tarihSecici.current.showPicker ? tarihSecici.current.showPicker() : tarihAlani.current.focus()}>
-                                        <CalendarDaysIcon aria-hidden="true" />
-                                    </button>
-                                </div>
+                                <SinavTarihSecici deger={form.tarih} bugun={bugun} sinavGunleri={sinavGunleri}
+                                    alanDurumu={alanDurumu("tarih")} onDegistir={(tarih) => degistir("tarih", tarih)} />
                                 <AlanHatasi alan="tarih" hatalar={hatalar} />
                             </div>
                             <div>
@@ -196,10 +180,8 @@ export function SinavFormModal({ sinav, dersler, bugun, onKaydet, ...kabuk }) {
                                     aria-describedby="sinav-hatirlatici-yardim" checked={form.hatirlaticiAktif}
                                     onChange={(event) => degistir("hatirlaticiAktif", event.target.checked)} />
                             </div>
-                            {form.hatirlaticiAktif && <select name="hatirlaticiGun" aria-label="Hatırlatma zamanı" value={form.hatirlaticiGun}
-                                onChange={(event) => degistir("hatirlaticiGun", Number(event.target.value))} {...alanDurumu("hatirlaticiGun")}>
-                                {hatirlatmaGunleri.map(([gun, etiket]) => <option key={gun} value={gun}>{etiket}</option>)}
-                            </select>}
+                            {form.hatirlaticiAktif && <SinavHatirlatmaSecici deger={form.hatirlaticiGun} disabled={mesgul}
+                                alanDurumu={alanDurumu("hatirlaticiGun")} onSec={(gun) => degistir("hatirlaticiGun", gun)} />}
                             <AlanHatasi alan="hatirlaticiGun" hatalar={hatalar} />
                         </div>
                     </fieldset>

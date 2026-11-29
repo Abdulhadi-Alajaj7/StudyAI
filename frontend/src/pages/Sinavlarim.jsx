@@ -243,7 +243,7 @@ export default function Sinavlarim() {
 
         {modal && (modal.tur === "sil" ? <SinavSilModal tema={tema} dersAdi={dersler.get(modal.sinav.dersId)?.dersAdi}
             onKapat={() => setModal(null)} onSil={sil} tetikleyici={modal.tetikleyici} yedekOdak={yeniDugmesi} /> :
-            <SinavFormModal tema={tema} sinav={modal.sinav} dersler={veri.dersler} bugun={bugun}
+            <SinavFormModal tema={tema} sinav={modal.sinav} dersler={veri.dersler} bugun={bugun} sinavGunleri={sinavGunleri}
                 onKapat={() => setModal(null)} onKaydet={kaydet} tetikleyici={modal.tetikleyici} yedekOdak={yeniDugmesi} />)}
     </section>;
 }

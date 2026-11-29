@@ -9,6 +9,10 @@ const gunBicimi = new Intl.DateTimeFormat("tr-TR", { timeZone: "UTC", day: "nume
 export const sinavTurleri = { vize: "Vize", final: "Final", butunleme: "Bütünleme", quiz: "Quiz" };
 export const hatirlatmaGunleri = [[0, "Sınav günü"], [1, "1 gün önce"], [3, "3 gün önce"], [7, "1 hafta önce"]];
 export const sinavNotSiniri = 1000;
+export const haftaGunleri = [
+    ["Pt", "Pazartesi"], ["Sa", "Salı"], ["Ça", "Çarşamba"], ["Pe", "Perşembe"],
+    ["Cu", "Cuma"], ["Ct", "Cumartesi"], ["Pz", "Pazar"],
+];
 
 export function istanbulGunu(simdi = new Date()) {
     const { year, month, day } = Object.fromEntries(istanbul.formatToParts(simdi).map(({ type, value }) => [type, value]));
@@ -70,7 +74,7 @@ export function sinavlariGunlereAyir(sinavlar) {
     return gunler;
 }
 
-const aramaMetni = (metin) => metin.toLocaleLowerCase("tr-TR").normalize("NFD").replace(/\p{M}/gu, "").replaceAll("ı", "i");
+export const aramaMetni = (metin) => metin.toLocaleLowerCase("tr-TR").normalize("NFD").replace(/\p{M}/gu, "").replaceAll("ı", "i");
 
 export function sinavlariFiltrele(sinavlar, dersler, { arama, dersId, tur }) {
     const sorgu = aramaMetni(arama.trim());
@@ -86,6 +90,11 @@ export function takvimAyiKaydir(tarih, fark) {
     const ay = new Date(gunDegeri(`${tarih.slice(0, 7)}-01`));
     ay.setUTCMonth(ay.getUTCMonth() + fark);
     return ay.getUTCFullYear() >= 1000 && ay.getUTCFullYear() <= 9999 ? isoGun(ay) : tarih;
+}
+
+export function takvimGunuKaydir(tarih, fark) {
+    const gun = new Date(gunDegeri(tarih) + fark * gunMs);
+    return gun.getUTCFullYear() >= 1000 && gun.getUTCFullYear() <= 9999 ? isoGun(gun) : tarih;
 }
 
 export function takvimHucreleri(tarih) {

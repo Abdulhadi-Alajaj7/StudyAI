@@ -2,10 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     formTarihiniOku, istanbulGunu, kalanSinavGunu, sinavGorunumunuHesapla, sinavYakinligi,
-    sinavlariFiltrele, sinavlariGunlereAyir, takvimAyiKaydir, takvimHucreleri,
+    sinavlariFiltrele, sinavlariGunlereAyir, takvimAyiKaydir, takvimGunuKaydir, takvimHucreleri,
 } from "../src/utils/sinavYardimcilari.mjs";
 
 const kayit = (_id, tarih, saat = "", dersId = "1", tur = "vize") => ({ _id, tarih, saat, dersId, tur });
+
+test("Takvimde gün navigasyonu ay ve yıl sınırlarını doğru izler", () => {
+    assert.equal(takvimGunuKaydir("2026-12-31", 1), "2027-01-01");
+    assert.equal(takvimGunuKaydir("2028-03-01", -1), "2028-02-29");
+    assert.equal(takvimGunuKaydir("1000-01-01", -1), "1000-01-01");
+    assert.equal(takvimGunuKaydir("9999-12-31", 1), "9999-12-31");
+});
 
 test("İstanbul gece yarısı sınav saatinden bağımsız takvim günü değiştirir", () => {
     const once = istanbulGunu(new Date("2026-11-29T20:59:59.999Z"));
