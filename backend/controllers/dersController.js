@@ -9,6 +9,7 @@ import Mesaj from "../models/Mesaj.js";
 import DersOzeti from "../models/DersOzeti.js";
 import Test from "../models/Test.js";
 import CalismaKarti from "../models/CalismaKarti.js";
+import Sinav from "../models/Sinav.js";
 import { guvenliDosyaSil } from "../utils/dosyaIslemleri.js";
 import { dersAdiAnahtariniOlustur, dersBilgileriniDogrula, DERS_ADI_CAKISMA_MESAJI } from "../utils/dersDogrulama.js";
 import { dersKartiIstatistikleriniGetir } from "../services/dersKartiIstatistikService.js";
@@ -366,6 +367,7 @@ export const dersSil = async (req, res) => {
         kullaniciId: req.user._id,
       }),
       CalismaKarti.deleteMany({ dersId: kilitliDers._id, kullaniciId: req.user._id }),
+      Sinav.deleteMany({ dersId: kilitliDers._id, kullaniciId: req.user._id }),
       Test.deleteMany({
         dersId: kilitliDers._id,
         kullaniciId: req.user._id,

@@ -17,6 +17,7 @@ let silinenKonuHaritasi;
 let silinenSohbetler;
 let silinenMesajlar;
 let silinenDersOzetleri;
+let sinavSilmeFiltresi;
 let aktifSohbet;
 
 const ayniId = (sol, sag) => String(sol) === String(sag);
@@ -138,6 +139,9 @@ mock.module("../models/Test.js", {
     async deleteMany() {}
   }
 });
+mock.module("../models/Sinav.js", {
+  defaultExport: { async deleteMany(filtre) { sinavSilmeFiltresi = filtre; } }
+});
 mock.module("../utils/dosyaIslemleri.js", {
   namedExports: {
     guvenliDosyaSil() {
@@ -185,6 +189,7 @@ beforeEach(() => {
   silinenSohbetler = false;
   silinenMesajlar = false;
   silinenDersOzetleri = false;
+  sinavSilmeFiltresi = null;
   aktifSohbet = null;
 });
 
@@ -198,6 +203,7 @@ test("aktif materyal işlemi varken ders silme 409 ile reddedilir", async () => 
   assert.match(res.body.hata, /Aktif materyal işlemleri/);
   assert.equal(ders.temizleniyor, false);
   assert.equal(materyaller.length, 1);
+  assert.equal(sinavSilmeFiltresi, null);
 });
 
 test("kullanıcı tarafından silinmesi istenen onaylanmış ders ve ilişkili kayıtlar silinir", async () => {
@@ -214,6 +220,7 @@ test("kullanıcı tarafından silinmesi istenen onaylanmış ders ve ilişkili k
   assert.equal(silinenSohbetler, true);
   assert.equal(silinenMesajlar, true);
   assert.equal(silinenDersOzetleri, true);
+  assert.deepEqual(sinavSilmeFiltresi, { dersId, kullaniciId });
 });
 
 test("aktif asistan yanıtı varken ders silme kilidi bırakılır ve veriler korunur", async () => {

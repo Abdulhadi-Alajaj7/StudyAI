@@ -8,6 +8,7 @@ import Mesaj from "../models/Mesaj.js";
 import DersOzeti from "../models/DersOzeti.js";
 import Test from "../models/Test.js";
 import CalismaKarti from "../models/CalismaKarti.js";
+import Sinav from "../models/Sinav.js";
 import Kullanici from "../models/Kullanici.js";
 import { guvenliDosyaSil } from "../utils/dosyaIslemleri.js";
 
@@ -228,6 +229,7 @@ export const geciciDersTemizlemeTuruCalistir = async ({
                     kullaniciId: kilit.kullaniciId
                 }),
                 CalismaKarti.deleteMany({ dersId: kilit._id, kullaniciId: kilit.kullaniciId }),
+                Sinav.deleteMany({ dersId: kilit._id, kullaniciId: kilit.kullaniciId }),
                 Test.deleteMany({
                     dersId: kilit._id,
                     kullaniciId: kilit.kullaniciId
@@ -293,7 +295,7 @@ let hesapTemizligiCalisiyor = false;
 
 // Ders temizliğinin seçim/lease kurallarından bağımsız; aynı mevcut zamanlayıcı çağırır.
 export const dogrulanmamisHesaplariTemizle = async ({ KullaniciModel = Kullanici,
-    bagliModeller = [Ders, Materyal, MetinParcasi, KonuHaritasi, Sohbet, Mesaj, DersOzeti, Test],
+    bagliModeller = [Ders, Materyal, MetinParcasi, KonuHaritasi, Sohbet, Mesaj, DersOzeti, Test, Sinav],
     simdi = Date.now, logger = console } = {}) => {
     if (hesapTemizligiCalisiyor) return { temizlenenHesapSayisi: 0 };
     hesapTemizligiCalisiyor = true;

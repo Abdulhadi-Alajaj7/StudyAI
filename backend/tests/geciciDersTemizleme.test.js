@@ -12,6 +12,7 @@ let konuHaritalari;
 let sohbetler;
 let mesajlar;
 let dersOzetleri;
+let sinavlar;
 let veritabaniSaati;
 let dosyaSilmeHatasi;
 let dosyaSilmeBeklemesi;
@@ -195,6 +196,13 @@ mock.module("../models/Test.js", {
         async deleteMany() {}
     }
 });
+mock.module("../models/Sinav.js", {
+    defaultExport: {
+        async deleteMany(filtre) {
+            sinavlar = sinavlar.filter((kayit) => !kosulEslesiyor(kayit, filtre));
+        }
+    }
+});
 mock.module("../utils/dosyaIslemleri.js", {
     namedExports: {
         async guvenliDosyaSil(dosyaYolu) {
@@ -247,6 +255,7 @@ const dersEkle = ({
     sohbetler.push({ _id: sohbetId, dersId: ders._id, kullaniciId });
     mesajlar.push({ sohbetId, dersId: ders._id, kullaniciId });
     dersOzetleri.push({ dersId: ders._id, kullaniciId });
+    sinavlar.push({ dersId: ders._id, kullaniciId });
     return ders;
 };
 
@@ -266,6 +275,7 @@ beforeEach(() => {
     sohbetler = [];
     mesajlar = [];
     dersOzetleri = [];
+    sinavlar = [];
     veritabaniSaati = new Date(temelZaman);
     dosyaSilmeHatasi = null;
     dosyaSilmeBeklemesi = null;
@@ -296,6 +306,7 @@ test("süresi dolmuş onaylanmamış ve işlemi olmayan ders temizlenir", async 
     assert.equal(sohbetler.length, 0);
     assert.equal(mesajlar.length, 0);
     assert.equal(dersOzetleri.length, 0);
+    assert.equal(sinavlar.length, 0);
     assert.equal(dosyaSilmeCagrilari.length, 1);
 });
 

@@ -14,6 +14,7 @@ import dersOzetiRoutes from "./routes/dersOzetiRoutes.js";
 import testRoutes from "./routes/testRoutes.js";
 import calismaKartiRoutes from "./routes/calismaKartiRoutes.js";
 import yanlislarRoutes from "./routes/yanlislarRoutes.js";
+import sinavRoutes from "./routes/sinavRoutes.js";
 
 import { zamanlanmisTemizlikleriCalistir } from "./services/geciciDersTemizlemeService.js";
 import { baslangicIslemleriniKurtar } from "./services/baslangicKurtarmaService.js";
@@ -46,6 +47,10 @@ app.use("/dersler", testRoutes);
 app.use("/dersler", calismaKartiRoutes);
 app.use("/materyaller", materyalRoutes);
 app.use("/yanlislarim", yanlislarRoutes);
+app.use("/sinavlar", sinavRoutes, (hata, _req, res, next) => {
+    if (!hata.status || hata.status >= 500 || res.headersSent) return next(hata);
+    return res.status(hata.status).json({ hata: "Sınav isteği geçersiz." });
+});
 
 // Ana route
 app.get("/", (req, res) => {
