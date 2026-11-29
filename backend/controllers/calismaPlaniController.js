@@ -1,0 +1,29 @@
+import {
+    gorevBaslat, gorevTamamlanmasiniKontrolEt, PlanHatasi, planGetir, planlariListele,
+    planOlustur, planTestBaslat, planTestOnerisi, planYenile,
+} from "../services/calismaPlaniService.js";
+
+const islem = fn => async (req, res) => {
+    try {
+        const { id, gorevId } = req.params;
+        const sonuc = await fn(req.user._id, id, gorevId, req.body);
+        return res.status(sonuc.yeni ? 201 : 200).json(sonuc);
+    } catch (hata) {
+        if (hata instanceof PlanHatasi || (Number.isInteger(hata.status) && hata.status >= 400 && hata.status < 500)) {
+            return res.status(hata.status).json({ hata: hata.message });
+        }
+        console.error("[CalismaPlani] İşlem tamamlanamadı.", hata.name, hata.code);
+        return res.status(500).json({ hata: "Çalışma planı işlemi tamamlanamadı. Lütfen tekrar dene." });
+    }
+};
+
+export const listele = islem(async kullaniciId => ({ planlar: await planlariListele(kullaniciId) }));
+export const olustur = islem(kullaniciId => planOlustur(kullaniciId));
+export const detay = islem(async (kullaniciId, id) => ({ plan: await planGetir(kullaniciId, id) }));
+export const yenile = islem(async (kullaniciId, id) => ({ plan: await planYenile(kullaniciId, id) }));
+export const baslat = islem(async (kullaniciId, id, gorevId) => ({ plan: await gorevBaslat(kullaniciId, id, gorevId) }));
+export const tamamlanmayiKontrolEt = islem(async (kullaniciId, id, gorevId, girdi) => ({
+    plan: await gorevTamamlanmasiniKontrolEt(kullaniciId, id, gorevId, girdi?.onay === true),
+}));
+export const testOnerisi = islem((kullaniciId, id, gorevId) => planTestOnerisi(kullaniciId, id, gorevId));
+export const testBaslat = islem((kullaniciId, id, gorevId) => planTestBaslat(kullaniciId, id, gorevId));

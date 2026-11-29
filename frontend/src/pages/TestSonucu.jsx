@@ -9,10 +9,11 @@ import {
     MinusCircleIcon,
     XCircleIcon,
 } from "@heroicons/react/24/outline";
-import { useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 
 import testlerApi from "../services/testlerApi.mjs";
 import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
+import { planGorevBaglantisiniOku, planGorevSorgusu } from "../utils/calismaPlaniYollari.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import {
     basariOraniniGetir,
@@ -59,6 +60,7 @@ function TestSonucu() {
     const { isDark, ders } = useOutletContext();
     const { dersId, testId } = useParams();
     const navigate = useNavigate();
+    const planBaglantisi = planGorevBaglantisiniOku(useLocation().search);
     const [test, setTest] = useState(null);
     const [yukleniyor, setYukleniyor] = useState(true);
     const [hata, setHata] = useState("");
@@ -146,7 +148,9 @@ function TestSonucu() {
                 <p className={`mx-auto mt-2 max-w-lg text-[13px] leading-6 ${metinIkincil}`}>{hata || "Test sonucu bulunamadı."}</p>
                 <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
                     <button type="button" onClick={() => navigate(testlerYolu, { replace: true })} className={`inline-flex h-10 items-center justify-center gap-2 rounded-xl border px-4 text-[12px] font-bold ${isDark ? "border-[#334660] text-[#D7DEEA]" : "border-[#DDE2EA] text-[#475569]"}`}><ArrowLeftIcon className="h-4 w-4" />Testlere Dön</button>
-                    {tamamlanmadi && <button type="button" onClick={() => navigate(testCozmeYolu(dersId, testId), { replace: true })} className="h-10 rounded-xl bg-[#5B50E6] px-4 text-[12px] font-bold text-white">Teste Devam Et</button>}
+                    {tamamlanmadi && <button type="button" onClick={() => navigate(testCozmeYolu(dersId, testId) +
+                        (planBaglantisi ? planGorevSorgusu(planBaglantisi.plan, planBaglantisi.gorev) : ""), { replace: true })}
+                        className="h-10 rounded-xl bg-[#5B50E6] px-4 text-[12px] font-bold text-white">Teste Devam Et</button>}
                 </div>
             </section>
         );

@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import { ArrowPathIcon, CheckCircleIcon, ChevronDownIcon, InformationCircleIcon, MinusCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import api from "../api.js";
+import { calismaPlaniApi } from "../services/calismaPlaniApi.mjs";
+import usePlanGorevi from "../hooks/usePlanGorevi.js";
+import PlanGoreviBaglantisi from "../components/PlanGoreviBaglantisi.jsx";
+import { planGorevSorgusu } from "../utils/calismaPlaniYollari.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { testCozmeYolu } from "../utils/testlerYardimcilari.mjs";
 
@@ -54,22 +58,24 @@ function SoruKarti({ soru, secili, kapali, sec, isDark, kart, ikincil, vurgu, de
     </article>;
 }
 
-function Yanlislarim() {
+function YanlislarIcerigi({ planGorevi }) {
     const { isDark } = useOutletContext();
     const navigate = useNavigate();
     const [sorular, setSorular] = useState(null);
     const [listeHatasi, setListeHatasi] = useState("");
     const [olusturmaHatasi, setOlusturmaHatasi] = useState("");
-    const [dersId, setDersId] = useState("");
-    const [konu, setKonu] = useState("");
+    const hedefPlan = planGorevi?.plan;
+    const [dersId, setDersId] = useState(hedefPlan?.dersId ?? "");
+    const [konu, setKonu] = useState(hedefPlan ? konuAnahtari(hedefPlan) : "");
     const [durum, setDurum] = useState("");
-    const [secim, setSecim] = useState([]);
+    const [seciliSorular, setSecim] = useState([]);
     const [olusturuluyor, setOlusturuluyor] = useState(false);
     const olusturmaIstekRef = useRef(null);
 
     useEffect(() => {
         const controller = new AbortController();
-        api.get("/yanlislarim", { withCredentials: true, signal: controller.signal })
+        api.get("/yanlislarim", { withCredentials: true, signal: controller.signal,
+            ...(hedefPlan ? { params: { dersId: hedefPlan.dersId, konuId: hedefPlan.konuId } } : {}) })
             .then(({ data }) => { if (!controller.signal.aborted) setSorular(data.sorular); })
             .catch(hata => {
                 if (!controller.signal.aborted) setListeHatasi(kullaniciHataMesaji(hata, "Yanlışlarım listesi yüklenemedi."));
@@ -78,16 +84,19 @@ function Yanlislarim() {
             controller.abort();
             olusturmaIstekRef.current?.abort();
         };
-    }, []);
+    }, [hedefPlan]);
 
     const liste = sorular ?? [];
     const dersler = new Map(liste.map(soru => [soru.dersId, soru.dersAdi]));
+    if (hedefPlan) dersler.set(hedefPlan.dersId, hedefPlan.dersAdi);
     const dersSorulari = liste.filter(soru => !dersId || soru.dersId === dersId);
     const konular = new Map(dersSorulari.filter(soru => soru.konuId).map(soru => [
         konuAnahtari(soru), dersId || dersler.size === 1 ? soru.konuBasligi || soru.konuId
             : `${soru.konuBasligi || soru.konuId} · ${soru.dersAdi}`
     ]));
+    if (hedefPlan) konular.set(konuAnahtari(hedefPlan), hedefPlan.konuAdi);
     const gorunen = dersSorulari.filter(soru => (!konu || konuAnahtari(soru) === konu) && (!durum || soru.durum === durum));
+    const secim = hedefPlan ? dersSorulari.filter(soru => planGorevi.gorev.hedefIds.includes(soru.soruId)) : seciliSorular;
     const sayilar = { duzeltildi: 0, bos: 0, yanlis: 0 };
     gorunen.forEach(soru => { sayilar[soru.durum]++; });
 
@@ -111,10 +120,13 @@ function Yanlislarim() {
         setOlusturuluyor(true);
         setOlusturmaHatasi("");
         try {
-            const { data } = await api.post("/yanlislarim/tekrar-testleri", {
-                dersId: secim[0].dersId, soruIds: secim.map(soru => soru.soruId)
-            }, { withCredentials: true, signal: controller.signal });
-            if (!controller.signal.aborted) navigate(testCozmeYolu(data.dersId, data.testId));
+            const data = hedefPlan
+                ? await calismaPlaniApi.testBaslat(hedefPlan._id, planGorevi.gorev._id, controller.signal)
+                : (await api.post("/yanlislarim/tekrar-testleri", {
+                    dersId: secim[0].dersId, soruIds: secim.map(soru => soru.soruId)
+                }, { withCredentials: true, signal: controller.signal })).data;
+            const sorgu = hedefPlan ? planGorevSorgusu(hedefPlan._id, planGorevi.gorev._id) : "";
+            if (!controller.signal.aborted) navigate(testCozmeYolu(data.dersId, data.testId) + sorgu);
         } catch (hata) {
             if (!controller.signal.aborted) setOlusturmaHatasi(kullaniciHataMesaji(hata, "Tekrar testi oluşturulamadı."));
         } finally {
@@ -131,6 +143,7 @@ function Yanlislarim() {
     return <section aria-labelledby="yanlislarim-baslik" className={`mx-auto max-w-5xl space-y-5 ${isDark ? "text-slate-100 [color-scheme:dark]" : "text-slate-900"}`}>
         <header className="flex items-start justify-between gap-3">
             <div>
+                <PlanGoreviBaglantisi />
                 <h1 id="yanlislarim-baslik" className="text-2xl font-bold sm:text-3xl">Yanlışlarım</h1>
                 <p className={`mt-1 text-sm ${ikincil}`}>Hatalarından öğren, eksiklerini tamamla.</p>
             </div>
@@ -149,14 +162,14 @@ function Yanlislarim() {
         </div>
         <div className={`grid gap-4 rounded-2xl border p-4 sm:grid-cols-2 sm:px-6 ${kart}`}>
             <label className="min-w-0 text-sm font-medium">Ders
-                <select className={alan} value={dersId} disabled={olusturuluyor}
+                <select className={alan} value={dersId} disabled={olusturuluyor || Boolean(hedefPlan)}
                     onChange={e => { setDersId(e.target.value); setKonu(""); secimiTemizle(); }}>
                     <option value="">Tüm Dersler</option>
                     {[...dersler].map(([id, ad]) => <option key={id} value={id}>{ad}</option>)}
                 </select>
             </label>
             <label className="min-w-0 text-sm font-medium">Konu
-                <select className={alan} value={konu} disabled={olusturuluyor}
+                <select className={alan} value={konu} disabled={olusturuluyor || Boolean(hedefPlan)}
                     onChange={e => { setKonu(e.target.value); secimiTemizle(); }}>
                     <option value="">Tüm Konular</option>
                     {[...konular].map(([id, baslik]) => <option key={id} value={id}>{baslik}</option>)}
@@ -179,7 +192,7 @@ function Yanlislarim() {
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <label className="flex items-center gap-2 font-semibold">
                         {secilebilir.length > SORU_SINIRI ? "İlk 20 Soruyu Seç" : "Tümünü Seç"}
-                        <input type="checkbox" checked={tumuSecili} disabled={olusturuluyor || !hedefDers} className="size-5 accent-violet-600"
+                        <input type="checkbox" checked={tumuSecili} disabled={olusturuluyor || !hedefDers || Boolean(hedefPlan)} className="size-5 accent-violet-600"
                             onChange={e => { setSecim(e.target.checked ? topluSecim : []); setOlusturmaHatasi(""); }} />
                     </label>
                     <span aria-live="polite"><strong>{secim.length}</strong> soru seçildi</span>
@@ -188,7 +201,7 @@ function Yanlislarim() {
                 </div>
                 <div className="grid gap-3">
                     {gorunen.map(soru => <SoruKarti key={soru.soruId} soru={soru} secili={seciliIds.has(soru.soruId)}
-                        kapali={olusturuluyor || (!seciliIds.has(soru.soruId) && (secim.length >= SORU_SINIRI || (secim.length > 0 && soru.dersId !== hedefDers)))}
+                        kapali={olusturuluyor || Boolean(hedefPlan) || (!seciliIds.has(soru.soruId) && (secim.length >= SORU_SINIRI || (secim.length > 0 && soru.dersId !== hedefDers)))}
                         sec={() => soruSec(soru)} isDark={isDark} kart={kart} ikincil={ikincil} vurgu={vurgu} dersiGoster={!dersId} />)}
                 </div>
             </>}
@@ -199,7 +212,7 @@ function Yanlislarim() {
                     <InformationCircleIcon className="size-4 shrink-0" aria-hidden="true" /> Tekrar testleri konu hâkimiyet puanını etkilemez.
                 </p>
             </div>
-            <button type="button" disabled={!secim.length || olusturuluyor} onClick={tekrarOlustur}
+            <button type="button" disabled={!secim.length || olusturuluyor || (hedefPlan && planGorevi.gorev.durum === "tamamlandi")} onClick={tekrarOlustur}
                 className="ml-auto inline-flex min-h-11 items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50">
                 <ArrowPathIcon className="size-5" aria-hidden="true" /> {olusturuluyor ? "Tekrar testi oluşturuluyor…" : "Tekrar Testi Oluştur"}
             </button>
@@ -208,4 +221,9 @@ function Yanlislarim() {
     </section>;
 }
 
-export default Yanlislarim;
+export default function Yanlislarim() {
+    const gorev = usePlanGorevi("yanlis");
+    if (gorev?.yukleniyor) return <p role="status">Çalışma planı görevi yükleniyor…</p>;
+    if (gorev?.hata) return <div><PlanGoreviBaglantisi /><p role="alert">{gorev.hata}</p></div>;
+    return <YanlislarIcerigi key={gorev?.anahtar || "yanlislar"} planGorevi={gorev} />;
+}

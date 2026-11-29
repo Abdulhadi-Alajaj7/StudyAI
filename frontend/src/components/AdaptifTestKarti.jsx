@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { InformationCircleIcon, SparklesIcon } from "@heroicons/react/24/outline";
 import { useLocation, useNavigate } from "react-router-dom";
 import testlerApi from "../services/testlerApi.mjs";
+import { calismaPlaniApi } from "../services/calismaPlaniApi.mjs";
+import { planGorevBaglantisiniOku, planGorevSorgusu } from "../utils/calismaPlaniYollari.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { testCozmeYolu, testZorlukEtiketi } from "../utils/testlerYardimcilari.mjs";
 
@@ -15,7 +17,8 @@ const yuzdeBicimi = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFr
 
 export default function AdaptifTestKarti({ dersId, isDark }) {
     const navigate = useNavigate();
-    const { hash } = useLocation();
+    const { hash, search } = useLocation();
+    const { plan, gorev } = planGorevBaglantisiniOku(search) ?? {};
     const kartRef = useRef(null);
     const baslatmaIstegi = useRef(null);
     const [veri, setVeri] = useState(null);
@@ -24,8 +27,12 @@ export default function AdaptifTestKarti({ dersId, isDark }) {
 
     useEffect(() => {
         const controller = new AbortController();
-        testlerApi.adaptifOneriGetir(dersId, controller.signal)
-            .then(({ data }) => { if (!controller.signal.aborted) setVeri({ oneri: data.oneri }); })
+        setVeri(null);
+        const istek = plan ? calismaPlaniApi.testOnerisi(plan, gorev, controller.signal)
+            : testlerApi.adaptifOneriGetir(dersId, controller.signal).then(({ data }) => data);
+        istek.then(({ oneri, dersId: hedefDers }) => {
+            if (!controller.signal.aborted) setVeri(plan && hedefDers !== dersId ? { hata: "Bu görev başka bir derse ait." } : { oneri });
+        })
             .catch(hata => {
                 if (!controller.signal.aborted) {
                     setVeri({ hata: kullaniciHataMesaji(hata, "Adaptif test önerisi yüklenemedi.") });
@@ -35,7 +42,7 @@ export default function AdaptifTestKarti({ dersId, isDark }) {
             controller.abort();
             baslatmaIstegi.current?.abort();
         };
-    }, [dersId]);
+    }, [dersId, plan, gorev]);
 
     useEffect(() => {
         if (hash === "#adaptif-test") kartRef.current?.scrollIntoView({ block: "start" });
@@ -48,8 +55,9 @@ export default function AdaptifTestKarti({ dersId, isDark }) {
         setBaslatiliyor(true);
         setBaslatmaHatasi("");
         try {
-            const { data } = await testlerApi.adaptifTestBaslat(dersId, controller.signal);
-            if (!controller.signal.aborted) navigate(testCozmeYolu(dersId, data.testId));
+            const data = plan ? await calismaPlaniApi.testBaslat(plan, gorev, controller.signal)
+                : (await testlerApi.adaptifTestBaslat(dersId, controller.signal)).data;
+            if (!controller.signal.aborted) navigate(`${testCozmeYolu(data.dersId ?? dersId, data.testId)}${plan ? planGorevSorgusu(plan, gorev) : ""}`);
         } catch (hata) {
             if (!controller.signal.aborted) {
                 setBaslatmaHatasi(kullaniciHataMesaji(hata, "Adaptif test başlatılamadı."));

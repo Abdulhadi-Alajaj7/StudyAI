@@ -36,6 +36,7 @@ export const tekrarSecenekleriyleKart = (kart) => ({
 });
 
 const tekrarVadesiGeldiMi = (kart, yarin) => kart.sonrakiTekrarTarihi != null && kart.sonrakiTekrarTarihi < yarin;
+export const tekrarVadesiKosulu = (simdi) => ({ $ne: null, $lt: gunBaslangici(simdi, 1) });
 
 export const bekleyenTekrarSayisiniHesapla = (kartlar, simdi) => {
     const yarin = gunBaslangici(simdi, 1);

@@ -14,7 +14,7 @@ const adaptifAltKonular = (harita) => (harita?.anaKonular || []).flatMap(ana => 
     .filter(({ konuId }) => typeof konuId === "string" && konuId.length > 0 &&
         konuId.length <= 200 && konuId === konuId.trim());
 
-export const adaptifTestOnerisiniGetir = async ({ dersId, kullaniciId }) => {
+export const adaptifTestOnerisiniGetir = async ({ dersId, kullaniciId, konuId }) => {
     if (!await Ders.exists({ _id: dersId, kullaniciId, temizleniyor: { $ne: true } })) {
         throw new TestSistemiHatasi("Ders bulunamadı veya bu ders için yetkiniz yok.", {
             status: 404, kod: "DERS_BULUNAMADI"
@@ -22,7 +22,7 @@ export const adaptifTestOnerisiniGetir = async ({ dersId, kullaniciId }) => {
     }
     const harita = await KonuHaritasi.findOne({ dersId, kullaniciId, durum: "hazir" })
         .select("anaKonular.altKonular.konuId anaKonular.altKonular.baslik").lean();
-    const altKonular = adaptifAltKonular(harita);
+    const altKonular = adaptifAltKonular(harita).filter(konu => !konuId || konu.konuId === konuId);
     if (!altKonular.length) return null;
 
     const analiz = await konuHakimiyetiniGetir(dersId, kullaniciId);
@@ -46,13 +46,14 @@ const altKonulardanOneriGetir = (altKonular, analiz) => {
     return secilen ? { ...secilen, ...kurallar[secilen.hakimiyet.durum] } : null;
 };
 
-export const adaptifTestOlustur = async ({ dersId, kullaniciId }) => {
-    const oneri = await adaptifTestOnerisiniGetir({ dersId, kullaniciId });
+export const adaptifTestOlustur = async ({ dersId, kullaniciId, konuId: hedefKonuId, planGorevId }) => {
+    const oneri = await adaptifTestOnerisiniGetir({ dersId, kullaniciId, konuId: hedefKonuId });
     if (!oneri) {
         throw new TestSistemiHatasi("Adaptif test için hazır konu haritasında uygun bir alt konu bulunamadı.", {
             status: 422, kod: "ADAPTIF_TEST_KONU_YOK"
         });
     }
     const { konuId, zorluk, soruSayisi } = oneri;
-    return testOlustur({ dersId, kullaniciId, kapsamTuru: "konu", konuId, zorluk, soruSayisi, kaynak: "adaptif" });
+    return testOlustur({ dersId, kullaniciId, kapsamTuru: "konu", konuId, zorluk, soruSayisi, kaynak: "adaptif",
+        ...(planGorevId ? { planGorevId } : {}) });
 };

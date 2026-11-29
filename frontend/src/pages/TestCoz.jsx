@@ -12,10 +12,11 @@ import {
     Squares2X2Icon,
     XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 
 import testlerApi from "../services/testlerApi.mjs";
 import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
+import { planGorevBaglantisiniOku, planGorevSorgusu } from "../utils/calismaPlaniYollari.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { testKayitKuyruguOlustur } from "../utils/testKayitKuyrugu.mjs";
 import {
@@ -44,6 +45,9 @@ function TestCoz() {
     const { isDark, ders } = useOutletContext();
     const { dersId, testId } = useParams();
     const navigate = useNavigate();
+    const { search } = useLocation();
+    const planBaglantisi = planGorevBaglantisiniOku(search);
+    const planSorgusu = planBaglantisi ? planGorevSorgusu(planBaglantisi.plan, planBaglantisi.gorev) : "";
     const testlerYolu = dersDetayYolu(dersId, "testler");
     const istekAnahtari = `${dersId}:${testId}`;
 
@@ -99,7 +103,7 @@ function TestCoz() {
                 if (!yuklenenTest?._id) throw new Error("Test detayı boş döndü.");
 
                 if (yuklenenTest.durum === "tamamlandi") {
-                    navigate(testSonucYolu(dersId, testId), { replace: true, state: { test: yuklenenTest } });
+                    navigate(testSonucYolu(dersId, testId) + planSorgusu, { replace: true, state: { test: yuklenenTest } });
                     return;
                 }
                 if (yuklenenTest.durum === "hazirlandi") {
@@ -137,7 +141,7 @@ function TestCoz() {
             controller.abort();
             kuyruk.bildirimiKapat();
         };
-    }, [dersId, testId, istekAnahtari, navigate]);
+    }, [dersId, testId, istekAnahtari, navigate, planSorgusu]);
 
     useEffect(() => {
         const ayrilmayiUyar = (event) => {
@@ -254,7 +258,7 @@ function TestCoz() {
             if (!tamamlananTest?._id || tamamlananTest.durum !== "tamamlandi") {
                 throw new Error("Tamamlama yanıtı geçersiz döndü.");
             }
-            navigate(testSonucYolu(dersId, testId), {
+            navigate(testSonucYolu(dersId, testId) + planSorgusu, {
                 replace: true,
                 state: { test: tamamlananTest, zatenTamamlandi: yanit.data?.zatenTamamlandi === true },
             });

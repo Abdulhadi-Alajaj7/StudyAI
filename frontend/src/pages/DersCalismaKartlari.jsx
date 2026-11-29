@@ -5,6 +5,9 @@ import api from "../services/calismaKartlariApi.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
 import CalismaKartiYuzleri from "../components/CalismaKartiYuzleri.jsx";
+import KartKonuFiltresi from "../components/KartKonuFiltresi.jsx";
+import dersOzetiApi from "../services/dersOzetiApi.mjs";
+import { kartKonuFiltresiHazirla, kartKonuSecenekleri, kartKonuyaUyuyor } from "../utils/kartKonuFiltresi.mjs";
 
 const FILTRELER = [
   { id: "tum", ad: "Tüm Kartlar" },
@@ -30,6 +33,8 @@ function DersCalismaKartlari() {
   const [hata, setHata] = useState("");
   const [tekrarBilgilendirmesi, setTekrarBilgilendirmesi] = useState("");
   const [filtre, setFiltre] = useState("tum");
+  const [konuSecimi, setKonuSecimi] = useState("");
+  const [harita, setHarita] = useState(null);
   const [index, setIndex] = useState(0);
   const [cevapAcik, setCevapAcik] = useState(false);
   const [kaydediliyor, setKaydediliyor] = useState(false);
@@ -40,6 +45,16 @@ function DersCalismaKartlari() {
   const panel = isDark ? "border-[#263653] bg-[#111D31]" : "border-[#E2E8F0] bg-white";
   const metin = isDark ? "text-[#F8FAFC]" : "text-[#0F172A]";
   const ikincil = isDark ? "text-[#92A7C5]" : "text-[#64748B]";
+
+  const kartVar = kartlar.length > 0;
+  useEffect(() => {
+    if (!kartVar) return;
+    const controller = new AbortController();
+    dersOzetiApi.konuHaritasiniGetir(dersId, controller.signal)
+      .then(({ data }) => { if (!controller.signal.aborted) setHarita({ dersId, veri: data.harita }); })
+      .catch(() => { if (!controller.signal.aborted) setHarita({ dersId, hata: true }); });
+    return () => controller.abort();
+  }, [dersId, kartVar]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,6 +76,7 @@ function DersCalismaKartlari() {
     setIndex(0);
     setCevapAcik(false);
     setFiltre("tum");
+    setKonuSecimi("");
     api.listele(dersId, controller.signal)
       .then(r => { setKartlar(r.data.kartlar || []); setUretim(r.data); })
       .catch(e => { if (!controller.signal.aborted) setHata(kullaniciHataMesaji(e, "Kartlar yüklenemedi.")); })
@@ -110,6 +126,9 @@ function DersCalismaKartlari() {
       : "Dersin önemli bilgileri çalışma kartlarına dönüştürülecek.";
 
   const gosterilenKartlar = uretimAktif || uretimHatasi || uretim.yeniKonuKartlariGerekli ? [] : kartlar;
+  const konular = useMemo(() => kartKonuSecenekleri(harita?.dersId === dersId ? harita.veri : null), [harita, dersId]);
+  const konuFiltreleri = useMemo(() => kartKonuFiltresiHazirla(konular, gosterilenKartlar, harita?.dersId === dersId && !harita.hata),
+    [konular, gosterilenKartlar, harita, dersId]);
   const sayilar = useMemo(() => ({
     tum: gosterilenKartlar.length,
     gorulmeyen: gosterilenKartlar.filter(k => !k.goruldu).length,
@@ -117,16 +136,22 @@ function DersCalismaKartlari() {
     yildizli: gosterilenKartlar.filter(k => k.yildizli).length,
   }), [gosterilenKartlar]);
   const filtrelenmis = useMemo(() => gosterilenKartlar.filter(k =>
-    filtre === "tum" ||
+    kartKonuyaUyuyor(k, konuSecimi, konular) && (filtre === "tum" ||
     (filtre === "gorulmeyen" && !k.goruldu) ||
     (filtre === "gorulen" && k.goruldu) ||
-    (filtre === "yildizli" && k.yildizli)
-  ), [gosterilenKartlar, filtre]);
+    (filtre === "yildizli" && k.yildizli))
+  ), [gosterilenKartlar, filtre, konuSecimi, konular]);
   const aktifIndex = Math.min(index, Math.max(0, filtrelenmis.length - 1));
   const aktif = filtrelenmis[aktifIndex];
 
   const filtreDegistir = (yeni) => {
     setFiltre(yeni);
+    setIndex(0);
+    setCevapAcik(false);
+    setHata("");
+  };
+  const konuDegistir = (yeni) => {
+    setKonuSecimi(yeni);
     setIndex(0);
     setCevapAcik(false);
     setHata("");
@@ -228,7 +253,7 @@ function DersCalismaKartlari() {
         <div className="rounded-2xl bg-violet-500/15 p-3"><RectangleStackIcon className="h-7 w-7 text-violet-400" /></div>
         <div><h2 className="text-[25px] font-bold">Çalışma Kartları</h2><p className={`text-[13px] ${ikincil}`}>Konularını hatırla, bilgini pekiştir.</p></div>
       </div>
-      <Link to={dersDetayYolu(dersId, "tekrarlar")} className={`flex w-full min-w-0 items-center gap-3 rounded-xl border px-5 py-3 hover:border-violet-500/50 ${panel}`}>
+      <Link to={`${dersDetayYolu(dersId, "tekrarlar")}${konuSecimi ? `?${new URLSearchParams({ konu: konuSecimi })}` : ""}`} className={`flex w-full min-w-0 items-center gap-3 rounded-xl border px-5 py-3 hover:border-violet-500/50 ${panel}`}>
         <ClockIcon className="h-5 w-5 shrink-0 text-violet-400" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold">Bugünkü Tekrarlar</p>
@@ -274,6 +299,10 @@ function DersCalismaKartlari() {
     )}
     {hata && <p role="alert" className="rounded-xl border border-rose-400/40 bg-rose-500/10 p-4 text-sm text-rose-400">{hata}</p>}
     {tekrarBilgilendirmesi && <p role="status" className={`rounded-xl border p-4 text-sm ${panel}`}>{tekrarBilgilendirmesi}</p>}
+    {!yukleniyor && gosterilenKartlar.length > 0 && <div className="mx-auto flex max-w-5xl justify-end">
+      <div className="w-full min-w-0 sm:w-64"><KartKonuFiltresi secenekler={konuFiltreleri} deger={konuSecimi}
+        onSec={konuDegistir} isDark={isDark} disabled={kaydediliyor} /></div>
+    </div>}
     {yukleniyor ? <div role="status" className="py-14 text-center">Kartlar yükleniyor...</div> : !gosterilenKartlar.length ?
       <div className={`flex min-h-[380px] flex-col items-center justify-center rounded-2xl border p-8 text-center ${panel}`}>
         <RectangleStackIcon className="h-14 w-14 text-violet-400" />
@@ -290,8 +319,8 @@ function DersCalismaKartlari() {
       </div> : !aktif ?
       <div className={`rounded-2xl border p-14 text-center ${panel}`}>
         <StarIcon className="mx-auto h-10 w-10 text-violet-400" />
-        <p className="mt-4 font-semibold">Bu grupta henüz kart bulunmuyor.</p>
-        <button type="button" onClick={() => filtreDegistir("tum")} className="mt-4 text-sm font-semibold text-violet-400 hover:underline">Tüm kartlara dön</button>
+        <p className="mt-4 font-semibold">{konuSecimi ? "Bu konuya ait çalışma kartı bulunamadı." : "Bu grupta henüz kart bulunmuyor."}</p>
+        <button type="button" onClick={() => { konuDegistir(""); filtreDegistir("tum"); }} className="mt-4 text-sm font-semibold text-violet-400 hover:underline">Tüm kartlara dön</button>
       </div> :
       <div className="mx-auto max-w-5xl space-y-4">
         <div className={`flex flex-wrap items-center justify-between gap-3 text-sm ${ikincil}`}>

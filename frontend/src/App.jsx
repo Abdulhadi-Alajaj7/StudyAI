@@ -67,6 +67,7 @@ function App() {
                             <Route path="dersler/:dersId/materyal" element={<MateryalEkle />} />
                             <Route path="dersler/:dersId/hazir" element={<DersHazir />} />
                             <Route path="calisma-plani" element={<CalismaPlani />} />
+                            <Route path="calisma-plani/:planId" element={<CalismaPlani />} />
                             <Route path="yanlislarim" element={<Yanlislarim />} />
                             <Route path="sinavlarim" element={<Sinavlarim />} />
                             <Route path="ilerleme" element={<Ilerleme />} />

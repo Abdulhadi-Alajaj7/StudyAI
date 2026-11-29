@@ -19,6 +19,7 @@ import {
 
 import api from "../api";
 import DersGorunumSimgesi from "./DersGorunumSimgesi";
+import PlanGoreviBaglantisi from "./PlanGoreviBaglantisi.jsx";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { performansYuzdesi } from "../utils/dersPerformansSunumu.mjs";
 import { dersDoneminiGoster } from "../utils/dersFormu.mjs";
@@ -237,6 +238,7 @@ function DersDetayLayout() {
                 </nav>
             </header>
 
+            <PlanGoreviBaglantisi />
             <Outlet context={{
                 isDark, ders, performans: guncelPerformans,
                 performansiYenile: () => setPerformansYenileme(sayi => sayi + 1)

@@ -481,6 +481,7 @@ const testOlusturTekIslem = async ({
     soruSayisi = 10,
     zorluk = "karisik",
     kaynak,
+    planGorevId,
 }, bagimliliklar = {}) => {
     const sonZaman = Date.now() + 112_000;
     const deps = bagimliliklariGetir(bagimliliklar);
@@ -579,6 +580,7 @@ const testOlusturTekIslem = async ({
             dersId,
             kapsamTuru,
             ...(kaynak === "adaptif" ? { kaynak } : {}),
+            ...(planGorevId ? { planGorevId } : {}),
             materyalId: kapsamTuru === "materyal" ? materyalId : null,
             konuId: kapsamTuru === "konu" ? konuId : "",
             konuBasligi: hedef.konu?.baslik || "",
@@ -869,6 +871,7 @@ export const testOlustur = async (girdi, bagimliliklar = {}) => {
         String(girdi.materyalId || ""), String(girdi.konuId || ""),
         girdi.soruSayisi ?? 10, girdi.zorluk ?? "karisik",
         girdi.kaynak === "adaptif",
+        String(girdi.planGorevId || ""),
     ]);
     if (devamEdenTestler.has(anahtar)) return devamEdenTestler.get(anahtar);
     const islem = testOlusturTekIslem(girdi, bagimliliklar);

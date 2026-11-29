@@ -371,6 +371,15 @@ export const testiTamamla = async (req, res) => {
     if (!kimlikDogrulamaYaniti(req, res)) return;
     try {
         const sonuc = await testiTamamlaService(servisKimlikleri(req));
+        if (sonuc.test.planGorevId) {
+            try {
+                const { testSonucunuPlanaYansit } = await import("../services/calismaPlaniService.js");
+                await testSonucunuPlanaYansit(req.user._id, sonuc.test);
+            } catch {
+                // Plan daha sonra kayıtlı test sonucundan tekrar doğrulanabilir.
+                console.warn("[CalismaPlani] Test sonucu eşitlemesi ertelendi.");
+            }
+        }
         return res.status(200).json({
             basarili: true,
             zatenTamamlandi: sonuc.zatenTamamlandi,

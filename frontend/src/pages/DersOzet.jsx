@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useOutletContext, useParams } from "react-router-dom";
+import { useNavigate, useOutletContext, useParams } from "react-router-dom";
 import {
     AcademicCapIcon,
     ArrowPathIcon,
@@ -18,6 +18,9 @@ import {
 } from "@heroicons/react/24/outline";
 
 import dersOzetiApi from "../services/dersOzetiApi.mjs";
+import { calismaPlaniApi } from "../services/calismaPlaniApi.mjs";
+import { calismaPlaniYolu } from "../utils/calismaPlaniYollari.mjs";
+import usePlanGorevi from "../hooks/usePlanGorevi.js";
 import OzetSecimDropdown from "../components/OzetSecimDropdown.jsx";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import {
@@ -299,13 +302,26 @@ function OzetIcerigi({ ozet, baslik, isDark }) {
     );
 }
 
-function DersOzet() {
+const planOzetIstekleri = new Map();
+function planOzetiniOlustur(dersId, girdi) {
+    const anahtar = ozetSecimAnahtari(dersId, girdi);
+    if (!planOzetIstekleri.has(anahtar)) {
+        const istek = dersOzetiApi.ozetOlustur(dersId, girdi).finally(() => planOzetIstekleri.delete(anahtar));
+        planOzetIstekleri.set(anahtar, istek);
+    }
+    return planOzetIstekleri.get(anahtar);
+}
+
+function DersOzetIcerigi({ planGorevi }) {
     const { isDark, ders } = useOutletContext();
     const { dersId } = useParams();
-    const [tur, setTur] = useState("tum_ders");
-    const [uzunluk, setUzunluk] = useState("orta");
+    const navigate = useNavigate();
+    const planKonuId = planGorevi?.plan.konuId;
+    const planAktif = planGorevi?.gorev.durum === "devam_ediyor";
+    const [tur, setTur] = useState(planKonuId ? "konu" : "tum_ders");
+    const [uzunluk, setUzunluk] = useState(planKonuId ? "kisa" : "orta");
     const [materyalId, setMateryalId] = useState("");
-    const [konuId, setKonuId] = useState("");
+    const [konuId, setKonuId] = useState(planKonuId || "");
     const [materyaller, setMateryaller] = useState([]);
     const [konuHaritasi, setKonuHaritasi] = useState(null);
     const [materyalHatasi, setMateryalHatasi] = useState("");
@@ -314,6 +330,7 @@ function DersOzet() {
     const [ozet, setOzet] = useState(null);
     const [kayitliOzetYukleniyor, setKayitliOzetYukleniyor] = useState(false);
     const [olusturuluyor, setOlusturuluyor] = useState(false);
+    const [gorevOnaylaniyor, setGorevOnaylaniyor] = useState(false);
     const [hata, setHata] = useState("");
     const kayitliIstekSirasiRef = useRef(0);
     const olusturuluyorRef = useRef(false);
@@ -411,6 +428,7 @@ function DersOzet() {
     }, [kullanilabilirMateryaller, materyalId]);
 
     useEffect(() => {
+        if (planKonuId) return;
         if (konuSecenekleri.length === 0) {
             setKonuId("");
             return;
@@ -418,7 +436,7 @@ function DersOzet() {
         if (!konuSecenekleri.some((konu) => konu.konuId === konuId)) {
             setKonuId(konuSecenekleri[0].konuId);
         }
-    }, [konuId, konuSecenekleri]);
+    }, [konuId, konuSecenekleri, planKonuId]);
 
     useEffect(() => {
         const istekSirasi = ++kayitliIstekSirasiRef.current;
@@ -448,7 +466,16 @@ function DersOzet() {
                     istekHatasi.response?.status === 404 &&
                     istekHatasi.response?.data?.kod === "OZET_BULUNAMADI"
                 ) {
-                    setOzet(null);
+                    if (planAktif && secimGirdisi.konuId === planKonuId && secimGirdisi.uzunluk === "kisa") {
+                        try {
+                            const { data } = await planOzetiniOlustur(dersId, secimGirdisi);
+                            if (!controller.signal.aborted && istekSirasi === kayitliIstekSirasiRef.current) setOzet(data.ozet);
+                        } catch (hata) {
+                            if (!controller.signal.aborted && istekSirasi === kayitliIstekSirasiRef.current) {
+                                setHata(kullaniciHataMesaji(hata, "Özet oluşturulamadı. Lütfen tekrar deneyin."));
+                            }
+                        }
+                    } else setOzet(null);
                     return;
                 }
                 setHata(kullaniciHataMesaji(
@@ -464,7 +491,7 @@ function DersOzet() {
 
         void kayitliOzetiGetir();
         return () => controller.abort();
-    }, [dersId, secimAnahtari, secimGirdisi]);
+    }, [dersId, secimAnahtari, secimGirdisi, planAktif, planKonuId]);
 
     const seciliMateryal = kullanilabilirMateryaller.find(
         (materyal) => String(materyal._id) === materyalId
@@ -499,7 +526,7 @@ function DersOzet() {
         try {
             const yanit = yenidenOlustur
                 ? await dersOzetiApi.ozetYenidenOlustur(dersId, secimGirdisi)
-                : await dersOzetiApi.ozetOlustur(dersId, secimGirdisi);
+                : planKonuId ? await planOzetiniOlustur(dersId, secimGirdisi) : await dersOzetiApi.ozetOlustur(dersId, secimGirdisi);
             const yeniOzet = yanit.data?.ozet;
             if (!yeniOzet) throw new Error("Özet yanıtı boş döndü.");
             if (monteRef.current && secimAnahtariRef.current === istekAnahtari) {
@@ -519,6 +546,22 @@ function DersOzet() {
             if (monteRef.current) setOlusturuluyor(false);
         }
     };
+
+    async function konuTekrariniTamamla() {
+        if (!planAktif || !ozet || olusturuluyorRef.current) return;
+        olusturuluyorRef.current = true;
+        setGorevOnaylaniyor(true);
+        setHata("");
+        try {
+            await calismaPlaniApi.goreviKontrolEt(planGorevi.plan._id, planGorevi.gorev._id, true);
+            navigate(calismaPlaniYolu(planGorevi.plan._id));
+        } catch (err) {
+            setHata(kullaniciHataMesaji(err, "Konu tekrarı tamamlanamadı."));
+        } finally {
+            olusturuluyorRef.current = false;
+            setGorevOnaylaniyor(false);
+        }
+    }
 
     const kart = isDark ? "border-[#22324A] bg-[#0F1A2D]" : "border-[#E4E7EF] bg-white";
     const metinAna = isDark ? "text-[#F8FAFC]" : "text-[#0F172A]";
@@ -571,7 +614,7 @@ function DersOzet() {
                                         key={deger}
                                         type="button"
                                         aria-pressed={secili}
-                                        disabled={olusturuluyor}
+                                        disabled={olusturuluyor || Boolean(planKonuId)}
                                         onClick={() => setTur(deger)}
                                         className={`flex min-h-[70px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors sm:px-3 ${
                                             secili
@@ -623,7 +666,7 @@ function DersOzet() {
                                     value={konuId}
                                     onChange={setKonuId}
                                     options={konuDropdownSecenekleri}
-                                    disabled={olusturuluyor || seceneklerYukleniyor || konuSecenekleri.length === 0}
+                                    disabled={olusturuluyor || Boolean(planKonuId) || seceneklerYukleniyor || konuSecenekleri.length === 0}
                                     emptyLabel={seceneklerYukleniyor ? "Konular yükleniyor..." : "Hazır konu yok"}
                                     tur="konu"
                                     isDark={isDark}
@@ -652,7 +695,7 @@ function DersOzet() {
                                         key={secenek.deger}
                                         type="button"
                                         aria-pressed={secili}
-                                        disabled={olusturuluyor}
+                                        disabled={olusturuluyor || Boolean(planKonuId)}
                                         onClick={() => setUzunluk(secenek.deger)}
                                         className={`rounded-lg text-[11px] font-semibold transition-colors ${
                                             secili
@@ -672,8 +715,8 @@ function DersOzet() {
                     <div className="lg:col-span-2 xl:col-span-2">
                         <button
                             type="button"
-                            onClick={ozetIsleminiBaslat}
-                            disabled={olusturuluyor || kayitliOzetYukleniyor || !secimGirdisi}
+                            onClick={planKonuId && ozet ? konuTekrariniTamamla : ozetIsleminiBaslat}
+                            disabled={olusturuluyor || kayitliOzetYukleniyor || !secimGirdisi || gorevOnaylaniyor || (Boolean(planKonuId) && !planAktif)}
                             className="inline-flex h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#614CF5] to-[#7658FA] px-3 text-[12px] font-bold text-white shadow-lg shadow-indigo-950/25 transition-colors hover:from-[#5540E8] hover:to-[#684AEF] disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             {olusturuluyor ? (
@@ -681,6 +724,8 @@ function DersOzet() {
                                     <ArrowPathIcon className="h-4 w-4 animate-spin" />
                                     <span>Hazırlanıyor...</span>
                                 </>
+                            ) : planKonuId && ozet ? (
+                                <span>{gorevOnaylaniyor ? "Tamamlanıyor…" : planAktif ? "Konu Tekrarını Tamamla" : "Konu Tekrarı Tamamlandı"}</span>
                             ) : ozet ? (
                                 <>
                                     <ArrowPathIcon className="h-4 w-4" />
@@ -770,4 +815,10 @@ function DersOzet() {
     );
 }
 
-export default DersOzet;
+export default function DersOzet() {
+    const { dersId } = useParams();
+    const gorev = usePlanGorevi("ozet", dersId);
+    if (gorev?.yukleniyor) return <p role="status">Çalışma planı görevi yükleniyor…</p>;
+    if (gorev?.hata) return <p role="alert">{gorev.hata}</p>;
+    return <DersOzetIcerigi key={gorev?.anahtar ?? dersId} planGorevi={gorev} />;
+}

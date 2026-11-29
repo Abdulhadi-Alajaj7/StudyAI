@@ -254,6 +254,7 @@ const testSchema = new mongoose.Schema(
             immutable: true,
         },
         kaynak: { type: String, enum: ["tekrar", "adaptif"], immutable: true },
+        planGorevId: { type: mongoose.Schema.Types.ObjectId, immutable: true },
         durum: {
             type: String,
             enum: ["hazirlandi", "devam_ediyor", "tamamlandi"],
@@ -293,6 +294,7 @@ testSchema.path("sorular").validate(
 );
 
 testSchema.index({ kullaniciId: 1, dersId: 1, durum: 1, updatedAt: -1 });
+testSchema.index({ kullaniciId: 1, planGorevId: 1 }, { partialFilterExpression: { planGorevId: { $type: "objectId" } } });
 
 const Test = mongoose.model("Test", testSchema);
 

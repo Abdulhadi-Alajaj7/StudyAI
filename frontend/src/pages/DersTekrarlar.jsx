@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useOutletContext, useParams } from "react-router-dom";
+import { Link, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, MinusCircleIcon } from "@heroicons/react/24/outline";
 import CalismaKartiYuzleri from "../components/CalismaKartiYuzleri.jsx";
 import api from "../services/calismaKartlariApi.mjs";
+import dersOzetiApi from "../services/dersOzetiApi.mjs";
+import { calismaPlaniApi } from "../services/calismaPlaniApi.mjs";
+import usePlanGorevi from "../hooks/usePlanGorevi.js";
+import { kartKonuSecenekleri, kartKonuyaUyuyor } from "../utils/kartKonuFiltresi.mjs";
 import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 
@@ -12,7 +16,7 @@ const zorluklar = [
     ["kolay", "Kolay", "border-emerald-500/65 text-emerald-700 hover:bg-emerald-50", "border-emerald-400/65 text-emerald-300 hover:bg-emerald-500/10"],
 ];
 
-function TekrarOturumu({ dersId, isDark }) {
+function TekrarOturumu({ dersId, isDark, konuFiltresi, planGorevi }) {
     const [veri, setVeri] = useState(null);
     const [index, setIndex] = useState(0);
     const [cevapAcik, setCevapAcik] = useState(false);
@@ -20,14 +24,24 @@ function TekrarOturumu({ dersId, isDark }) {
     const [bilgi, setBilgi] = useState("");
     const [yenileme, setYenileme] = useState(0);
     const [kaydediliyor, setKaydediliyor] = useState(false);
+    const [konular, setKonular] = useState(null);
+    const [planKartDurumu, setPlanKartDurumu] = useState(planGorevi?.gorev);
     const istekRef = useRef(null);
     const panel = isDark ? "border-[#263653] bg-[#111D31]" : "border-[#E2E8F0] bg-white";
     const ikincil = isDark ? "text-[#92A7C5]" : "text-[#64748B]";
 
     useEffect(() => {
         const controller = new AbortController();
-        api.tekrarlariGetir(dersId, controller.signal)
-            .then(({ data }) => { if (!controller.signal.aborted) setVeri(data); })
+        Promise.all([
+            api.tekrarlariGetir(dersId, controller.signal),
+            konuFiltresi && !planGorevi ? dersOzetiApi.konuHaritasiniGetir(dersId, controller.signal) : null,
+        ])
+            .then(([{ data }, harita]) => {
+                if (!controller.signal.aborted) {
+                    setKonular(kartKonuSecenekleri(harita?.data.harita));
+                    setVeri(data);
+                }
+            })
             .catch(e => {
                 if (!controller.signal.aborted) setHata(kullaniciHataMesaji(e, "Tekrarlar yüklenemedi."));
             });
@@ -35,9 +49,12 @@ function TekrarOturumu({ dersId, isDark }) {
             controller.abort();
             istekRef.current?.abort();
         };
-    }, [dersId, yenileme]);
+    }, [dersId, yenileme, konuFiltresi, planGorevi]);
 
-    const kartlar = veri?.kartlar ?? [];
+    const filtreliKartlar = kartlar => planGorevi
+        ? kartlar.filter(kart => kart.konuId === planGorevi.plan.konuId && planGorevi.gorev.hedefIds.includes(kart._id))
+        : kartlar.filter(kart => kartKonuyaUyuyor(kart, konuFiltresi, konular ?? []));
+    const kartlar = filtreliKartlar(veri?.kartlar ?? []);
     const aktif = kartlar[index];
 
     const ilerle = () => {
@@ -58,7 +75,7 @@ function TekrarOturumu({ dersId, isDark }) {
         const siradakiId = kartlar[(index + 1) % kartlar.length]?._id;
         const listeyiUygula = data => {
             setVeri(data);
-            setIndex(Math.max(0, data.kartlar.findIndex(kart => kart._id === siradakiId)));
+            setIndex(Math.max(0, filtreliKartlar(data.kartlar).findIndex(kart => kart._id === siradakiId)));
             setCevapAcik(false);
         };
         try {
@@ -72,11 +89,15 @@ function TekrarOturumu({ dersId, isDark }) {
                 return true;
             }
 
-            const kalan = kartlar.filter(kart => kart._id !== aktif._id);
+            const kalan = veri.kartlar.filter(kart => kart._id !== aktif._id);
             const otomatikCikarildi = islem === "degerlendir" && data.kart.zorluk === null;
             if (otomatikCikarildi) setBilgi("Bu kartı art arda iki kez kolay olarak değerlendirdiğin için tekrar listesinden çıkarıldı.");
             const tamamlanan = veri.tamamlanan + (islem === "degerlendir" && !otomatikCikarildi ? 1 : 0);
             listeyiUygula({ kartlar: kalan, bekleyen: kalan.length, tamamlanan, toplam: kalan.length + tamamlanan });
+            if (planGorevi) {
+                const sonuc = await calismaPlaniApi.goreviKontrolEt(planGorevi.plan._id, planGorevi.gorev._id).catch(() => null);
+                if (!controller.signal.aborted && sonuc) setPlanKartDurumu(sonuc.plan.gorevler.find(gorev => gorev._id === planGorevi.gorev._id));
+            }
             const guncel = await api.tekrarlariGetir(dersId, controller.signal).catch(() => null);
             if (!controller.signal.aborted && guncel) listeyiUygula(guncel.data);
             return true;
@@ -86,7 +107,7 @@ function TekrarOturumu({ dersId, isDark }) {
             if (e.response?.status === 409) {
                 const guncel = await api.tekrarlariGetir(dersId, controller.signal).catch(() => null);
                 if (guncel && !controller.signal.aborted) {
-                    const mevcutIndex = guncel.data.kartlar.findIndex(kart => kart._id === aktif._id);
+                    const mevcutIndex = filtreliKartlar(guncel.data.kartlar).findIndex(kart => kart._id === aktif._id);
                     if (mevcutIndex >= 0) { setVeri(guncel.data); setIndex(mevcutIndex); }
                     else listeyiUygula(guncel.data);
                 }
@@ -146,6 +167,7 @@ function TekrarOturumu({ dersId, isDark }) {
             {aktif ? <>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <span className="min-w-0 break-words">{aktif.konuBasligi || "Ders Çalışma Kartı"}</span>
+                    {(konuFiltresi || planGorevi) && <span className={ikincil}>{kartlar.length} kart bekliyor</span>}
                 </div>
                 <CalismaKartiYuzleri key={aktif._id} aktif={aktif} cevapAcik={cevapAcik} kaydediliyor={kaydediliyor}
                     cevir={cevir} yildizDegistir={() => kaydet({ yildizli: !aktif.yildizli })} panel={panel} ikincil={ikincil} />
@@ -168,7 +190,9 @@ function TekrarOturumu({ dersId, isDark }) {
                 </div>
             </> : <div role="status" className={`rounded-2xl border p-8 text-center ${panel}`}>
                 {veri.tamamlanan > 0 && <CheckCircleIcon aria-hidden="true" className="mx-auto mb-2 size-8 text-emerald-500" />}
-                <p className="font-semibold">{veri.tamamlanan ? "Bugünkü tekrarlarını tamamladın." : "Bugün tekrar edilecek kartın yok."}</p>
+                <p className="font-semibold">{planKartDurumu?.durum === "tamamlandi" ? "Planındaki kart tekrarını tamamladın."
+                    : (konuFiltresi || planGorevi) ? "Bu konuya ait tekrar edilecek kart bulunamadı."
+                    : veri.tamamlanan ? "Bugünkü tekrarlarını tamamladın." : "Bugün tekrar edilecek kartın yok."}</p>
             </div>}
         </>}
     </section>;
@@ -177,5 +201,11 @@ function TekrarOturumu({ dersId, isDark }) {
 export default function DersTekrarlar() {
     const { dersId } = useParams();
     const { isDark } = useOutletContext();
-    return <TekrarOturumu key={dersId} dersId={dersId} isDark={isDark} />;
+    const [params] = useSearchParams();
+    const konuFiltresi = params.get("konu") ?? "";
+    const gorev = usePlanGorevi("kart", dersId);
+    if (gorev?.yukleniyor) return <p role="status">Çalışma planı görevi yükleniyor…</p>;
+    if (gorev?.hata) return <p role="alert">{gorev.hata}</p>;
+    return <TekrarOturumu key={gorev?.anahtar ?? `${dersId}:${konuFiltresi}`} dersId={dersId} isDark={isDark}
+        konuFiltresi={konuFiltresi} planGorevi={gorev} />;
 }

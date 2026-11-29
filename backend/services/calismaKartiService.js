@@ -134,8 +134,11 @@ export const calismaKartiDurumuGuncelle = async ({
         const mevcut = await x.KartModel.findOne(filtre).lean();
         if (!mevcut) throw new CalismaKartiHatasi("Kart bulunamadı.", 404);
         if ((mevcut.__v ?? 0) !== surum) throw tekrarSurumuDegisti();
-        const plan = tekrarPlaniOlustur(mevcut.ardisikKolaySayisi, zorluk, x.simdi());
-        const kart = await tekrarDegisikliginiKaydet(x, filtre, surum, plan.zorluk === null ? plan : { ...set, ...plan });
+        const simdi = x.simdi();
+        const plan = tekrarPlaniOlustur(mevcut.ardisikKolaySayisi, zorluk, simdi);
+        const kart = await tekrarDegisikliginiKaydet(x, filtre, surum, {
+            ...(plan.zorluk === null ? {} : set), ...plan, sonDegerlendirmeTarihi: simdi
+        });
         return tekrarSecenekleriyleKart(kart);
     }
     if (!Object.keys(set).length) {

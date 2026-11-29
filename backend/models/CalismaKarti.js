@@ -5,7 +5,8 @@ schema.index({kullaniciId:1,dersId:1,konuId:1,createdAt:1});
 schema.add({
     ardisikKolaySayisi: { type: Number, enum: [0, 1], default: 0 },
     sonTekrarTarihi: { type: Date, default: null },
-    sonrakiTekrarTarihi: { type: Date, default: null }
+    sonrakiTekrarTarihi: { type: Date, default: null },
+    sonDegerlendirmeTarihi: Date
 });
 schema.index({kullaniciId:1,dersId:1,konuId:1,soruKimligi:1},{unique:true,partialFilterExpression:{soruKimligi:{$type:'string'}}});
 export default mongoose.model('CalismaKarti',schema);
