@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import TestModel from "../models/Test.js";
 import { testOlustur } from "../services/testService.js";
+import { planTestDagiliminiOlustur } from "../services/adaptifTestService.js";
 import { geminiIleTestSorulariUret } from "../services/geminiService.js";
 import { testOlusturmaGirdisiniDogrula, testiSunumaHazirla } from "../controllers/testController.js";
 import { ornekPaket, geminiTaklidi } from "./helpers/testUretimOrnekleri.js";
@@ -41,6 +42,57 @@ const ortamOlustur = (dagilim, yanitOlustur) => {
         istek: { kullaniciId, dersId, kapsamTuru: "konu", konuId: dagilim.length === 1 ? "sub-0" : "top-veri",
             soruSayisi: paket.girdi.soruSayisi, zorluk: "orta" } };
 };
+
+test("plan testinde kaynaklı alt konular tam 20 soru ve kendi zorluk kotalarıyla tek test olarak kaydedilir", async () => {
+    const zorluklar = ["orta", "kolay", "orta", "zor", "orta"];
+    const ortam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [
+        { sorular: sorular.map((soru, i) => ({ ...soru, zorluk: zorluklar[Math.floor(i / 4)] })) },
+    ]);
+    const analiz = [
+        { konuId: "sub-1", gosterimYuzdesi: 40, durum: "zayif" },
+        { konuId: "sub-2", gosterimYuzdesi: 60, durum: "gelistirilmeli" },
+        { konuId: "sub-3", gosterimYuzdesi: 80, durum: "iyi" },
+        { konuId: "sub-4", gosterimYuzdesi: 0, durum: "yeterli_veri_yok" },
+    ];
+    ortam.harita.anaKonular[0].altKonular.push({ konuId: "kaynaksiz", baslik: "Kaynaksız alt konu", kaynakMateryalIds: [] });
+    const planGorevId = new mongoose.Types.ObjectId();
+    const calismaPlaniId = new mongoose.Types.ObjectId();
+    const test = await testOlustur({
+        ...ortam.istek, kaynak: "adaptif", zorluk: "karisik", planGorevId, calismaPlaniId,
+        planDagiliminiGetir: uygunlar => planTestDagiliminiOlustur(uygunlar, analiz),
+    }, ortam.bagimliliklar);
+    assert.equal(String(test.calismaPlaniId), String(calismaPlaniId));
+    assert.equal(String(test._id), String(planGorevId));
+    assert.equal(test.konuId, "top-veri");
+    assert.equal(test.sorular.length, 20);
+    assert.equal(ortam.mock.istekler.length, 1);
+    assert.deepEqual(test.sorular.map(soru => [soru.konuId, soru.zorluk]), zorluklar.flatMap(
+        (zorluk, i) => Array.from({ length: 4 }, () => [`sub-${i}`, zorluk])));
+});
+
+test("plan dağılımında fazla alt konu elenir ve kalan sorular düşük hâkimiyete eklenir", () => {
+    const altlar = Array.from({ length: 23 }, (_, i) => ({ konuId: String(i) }));
+    const analiz = altlar.slice(0, -1).map(alt => ({ konuId: alt.konuId, gosterimYuzdesi: 40, durum: "zayif" }));
+    const secilen = planTestDagiliminiOlustur(altlar, analiz);
+    assert.deepEqual(secilen.map(konu => konu.konuId), ["22", ...altlar.slice(0, 19).map(alt => alt.konuId)]);
+    assert.equal(secilen.every(konu => konu.adet === 1), true);
+    const ucKonu = planTestDagiliminiOlustur(altlar.slice(0, 3), analiz);
+    assert.deepEqual(ucKonu.map(konu => konu.adet), [7, 7, 6]);
+});
+
+test("plan testi eksik kaynak veya yanlış zorlukla kaydedilmez", async () => {
+    for (const degisiklik of [{ kaynakReferanslari: ["K2"] }, { zorluk: "kolay" }]) {
+        const ortam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [
+            { sorular: [{ ...sorular[0], ...degisiklik }, ...sorular.slice(1)] },
+        ]);
+        await assert.rejects(testOlustur({
+            ...ortam.istek, kaynak: "adaptif", planGorevId: new mongoose.Types.ObjectId(), calismaPlaniId: new mongoose.Types.ObjectId(),
+            planDagiliminiGetir: uygunlar => planTestDagiliminiOlustur(uygunlar, []),
+        }, ortam.bagimliliklar), { kod: "TEST_HEDEFI_KARSILANAMADI" });
+        assert.equal(ortam.kaydiGetir(), undefined);
+        assert.equal(ortam.mock.istekler.length, 1);
+    }
+});
 
 for (const dagilim of [[2, 2, 2, 2, 2], [4, 4, 4, 4, 4], [3, 3, 3, 3], [2, 2, 1, 1, 1], [3, 1, 1, 1, 1], [5]]) {
     test(`servis → Gemini taklidi → MongoDB şeması: ${dagilim} dağılımı eksiksiz kaydedilir`, async () => {

@@ -24,7 +24,13 @@ const altKonular = [
     { konuId: "asimptotik", durum: "zayif", yuzde: 40, soruSayisi: 10 },
     { konuId: "karmasiklik", durum: "gelistirilmeli", yuzde: 50, soruSayisi: 10 },
     { konuId: "dugum", durum: "iyi", yuzde: 80, soruSayisi: 5 },
-    { konuId: "dolasim", durum: "yeterli_veri_yok", yuzde: null, soruSayisi: 4 }
+    { konuId: "dolasim", durum: "yeterli_veri_yok", yuzde: null, soruSayisi: 3,
+        gosterimYuzdesi: 200 / 3, gosterimDurumu: "gelistirilmeli", onDegerlendirme: true }
+];
+const anaKonular = [
+    { konuId: "buyume", gosterimYuzdesi: 45, gosterimDurumu: "zayif", toplam: 2, degerlendirilen: 2 },
+    { konuId: "graf", gosterimYuzdesi: (80 + 200 / 3) / 2, gosterimDurumu: "gelistirilmeli", toplam: 2, degerlendirilen: 2, onDegerlendirme: true },
+    { konuId: "ozet", gosterimYuzdesi: null, gosterimDurumu: "yeterli_veri_yok", toplam: 0, degerlendirilen: 0 },
 ];
 const materyaller = ["pdf", "doc", "docx", "ppt", "pptx", "txt"].map((uzanti, i) => ({
     _id: String(i), orijinalDosyaAdi: `Algoritma notları ${i + 1}.${uzanti}`, dosyaAdi: `sunucu-${i}.${uzanti}`,
@@ -32,6 +38,94 @@ const materyaller = ["pdf", "doc", "docx", "ppt", "pptx", "txt"].map((uzanti, i)
 }));
 const kullanici = { id: "111111111111111111111111", kullaniciAdi: "Ahmet Yılmaz", email: "ahmet@example.test" };
 const hatalar = [], gecik = ms => new Promise(r => setTimeout(r, ms));
+const planId = "777777777777777777777777";
+const gorevler = ["ozet", "kart", "yanlis", "adaptif"].map((tur, i) => ({
+    _id: String(i + 2).repeat(24), tur, durum: i ? "bekliyor" : "devam_ediyor", baslamaTarihi: "2026-12-01T12:00:00Z",
+}));
+const testId = gorevler[3]._id;
+const tekrarKarti = { _id: "888888888888888888888888", konuId: "asimptotik", konuBasligi: "Asimptotik sınırlar",
+    soru: "Büyüme hızını nasıl gösteririz?", cevap: "Asimptotik gösterimle", goruldu: false, yildizli: false, tekrarSureleri: { zor: 1, orta: 2, kolay: 3 } };
+const plan = { _id: planId, dersId, dersAdi: ders.dersAdi, konuId: "buyume", konuAdi: "Büyüme Analizi",
+    kapsam: "ana", gun: "2026-12-01", hakimiyet: null, aktif: true, kaynakVar: true, gorevler, toplam: 4,
+    gerekce: "Bu konuya ait henüz performans verin bulunmadığı için önerildi.",
+    durum: "devam_ediyor", tamamlanan: 0, atlanan: 0, ilerlenen: 0, yuzde: 0,
+    altKonular: harita.anaKonular[0].altKonular, ders: { renk: ders.renk, simge: ders.simge },
+};
+const planTesti = { _id: testId, dersId, calismaPlaniId: planId, planGorevId: testId, kaynak: "adaptif",
+    kapsamTuru: "konu", konuId: plan.konuId, konuBasligi: plan.konuAdi, soruSayisi: 20, zorluk: "karisik",
+    durum: "devam_ediyor", sorular: Array.from({ length: 20 }, (_, i) => ({
+        _id: String(100 + i).padStart(24, "0"), metin: `Soru metni ${i + 1}`, zorluk: "orta",
+        secenekler: ["A", "B", "C", "D"].map(anahtar => ({ anahtar, metin: `Seçenek ${anahtar}` })), ogrenciCevabi: null,
+    })),
+};
+let planKaydi = false;
+function adimiBitir(indeks, durum) {
+    gorevler[indeks].durum = durum;
+    plan.tamamlanan += Number(durum === "tamamlandi");
+    plan.atlanan += Number(durum === "atlandi");
+    plan.ilerlenen++;
+    plan.yuzde = plan.ilerlenen * 25;
+    if (gorevler[indeks + 1]) gorevler[indeks + 1].durum = "devam_ediyor";
+    else {
+        plan.aktif = false;
+        plan.durum = "tamamlandi";
+        plan.bitisHakimiyeti = 0;
+    }
+}
+
+function planApiYanitiniGetir(path, method, body) {
+    const temel = "/calisma-planlari";
+    const secim = { ...ders, hakimiyet: { gosterimYuzdesi: null }, sinav: { kalanGun: 2 } };
+    if (path === `${temel}/uygun-dersler`) return { dersler: [
+        { ...secim, _id: digerId, dersAdi: "Sayısal Yöntemler" }, { ...secim, sinav: null },
+    ] };
+    if (path === temel && method === "GET") return { planlar: planKaydi ? [plan] : [] };
+    if (path === temel && method === "POST") {
+        assert.equal(body.dersId, dersId);
+        planKaydi = true;
+        return { plan, yeni: true };
+    }
+    if (path === `${temel}/${planId}`) return { plan };
+    const gorevTemeli = `${temel}/${planId}/gorevler/`;
+    if (path.startsWith(gorevTemeli) && method === "PATCH") {
+        const i = gorevler.findIndex(gorev => gorev._id === path.slice(gorevTemeli.length));
+        assert.ok(i >= 0);
+        adimiBitir(i, body.atla ? "atlandi" : "tamamlandi");
+        return { plan };
+    }
+    if (path === `${gorevTemeli}${gorevler[2]._id}/yanlislar`) return { sorular: [] };
+    if (path === `${gorevTemeli}${testId}/test` && method === "POST") {
+        plan.devamEdenTestId = testId;
+        return { dersId, testId };
+    }
+    const dersTemeli = `/dersler/${dersId}`;
+    if (path === `${dersTemeli}/ozetler`) {
+        assert.equal(method, "GET");
+        return { ozet: { uzunluk: "orta", icerik: { genelBakis: "Kayıtlı konu özeti örneği" } } };
+    }
+    if (path === `${dersTemeli}/calisma-kartlari`) return { kartlar: [tekrarKarti, { ...tekrarKarti, _id: digerId, konuId: "dugum", soru: "İlgisiz kart" }] };
+    if (path === `${dersTemeli}/calisma-kartlari/tekrarlar`) return { kartlar: [], bekleyen: 0 };
+    if (path === `${dersTemeli}/calisma-kartlari/${tekrarKarti._id}` && method === "PATCH") {
+        Object.assign(tekrarKarti, body);
+        if (body.zorluk) tekrarKarti.sonDegerlendirmeTarihi = "2026-12-01T13:00:00Z";
+        return { kart: tekrarKarti };
+    }
+    const testTemeli = `${dersTemeli}/testler/${testId}`;
+    if (path === testTemeli || path === `${testTemeli}/sonuc`) return { test: planTesti };
+    if (path === `${testTemeli}/son-soru` && method === "PATCH") {
+        planTesti.sonGoruntulenenSoru = body.soruIndex;
+        return { basarili: true };
+    }
+    if (path === `${testTemeli}/tamamla` && method === "POST") {
+        adimiBitir(3, "tamamlandi");
+        gorevler[3].tamamlayanKayitId = testId;
+        planTesti.durum = "tamamlandi";
+        planTesti.tamamlanmaTarihi = "2026-12-01T13:15:00Z";
+        planTesti.sonuc = { dogruSayisi: 0, yanlisSayisi: 0, bosSayisi: 20, basariOrani: 0 };
+        return { test: planTesti };
+    }
+    return null;
+}
 try {
     let chrome;
     for (const p of [process.env.STUDYAI_TEST_BROWSER, "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/chromium"].filter(Boolean)) {
@@ -66,8 +160,10 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
             let data = {}, status = 200;
             if (request.method !== "OPTIONS") {
                 istekler.push({ method: request.method, path: u.pathname });
-                assert.equal(request.method, "GET", "Bu sayfa veri değiştirmemeli");
-                if (u.pathname === "/auth/profil") data = { kullanici };
+                const planYaniti = senaryo === "plan" ? planApiYanitiniGetir(u.pathname, request.method, JSON.parse(request.postData || "{}")) : null;
+                if (planYaniti) data = planYaniti;
+                else if (u.pathname === "/auth/profil") data = { kullanici };
+                else if (u.pathname === "/dersler" && request.method === "GET") data = { dersler: [ders] };
                 else if (u.pathname.endsWith("/genel-bakis")) data = { genelHakimiyet: { yuzde: null } };
                 else if (u.pathname === `/dersler/${dersId}` || u.pathname === `/dersler/${digerId}`) {
                     data = { ders: u.pathname.includes(digerId) ? { ...ders, _id: digerId, dersAdi: "Sayısal Yöntemler" } : ders };
@@ -82,17 +178,17 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
                     else data = { harita, guncelMi: true };
                 } else if (u.pathname === `/dersler/${dersId}/konu-hakimiyeti` || u.pathname === `/dersler/${digerId}/konu-hakimiyeti`) {
                     if (senaryo === "hakimiyet-hatasi") { status = 503; data = { hata: "Analiz yüklenemedi." }; }
-                    else data = { altKonular: u.pathname.includes(digerId) ? [] : altKonular };
+                    else data = u.pathname.includes(digerId) ? { altKonular: [], anaKonular: [] } : { altKonular, anaKonular };
                 } else if (u.pathname === `/dersler/${dersId}/calisma-kartlari` || u.pathname === `/dersler/${digerId}/calisma-kartlari`) {
                     data = { kartlar: [{ konuId: "asimptotik" }, { konuId: "asimptotik" }] };
                 } else if (u.pathname === `/materyaller/ders/${dersId}` || u.pathname === `/materyaller/ders/${digerId}`) {
                     if (senaryo === "materyal-hatasi") { status = 503; data = { hata: "Materyaller yüklenemedi." }; }
                     else data = { materyaller: senaryo === "bos" || u.pathname.includes(digerId) ? [] : senaryo === "uzun" ? [{ ...materyaller[0], orijinalDosyaAdi: "UzunDosyaAdı".repeat(24) + ".pdf" }] : materyaller };
-                } else throw new Error(`Beklenmeyen API isteği: ${u.pathname}`);
+                } else throw new Error(`Beklenmeyen API isteği: ${request.method} ${u.pathname} (${senaryo})`);
             }
             await send("Fetch.fulfillRequest", { requestId, responseCode: status, responseHeaders: [
                 { name: "content-type", value: "application/json" }, { name: "access-control-allow-origin", value: origin },
-                { name: "access-control-allow-credentials", value: "true" }, { name: "access-control-allow-methods", value: "GET,POST,PUT,OPTIONS" }, { name: "access-control-allow-headers", value: "content-type" }], body: Buffer.from(JSON.stringify(data)).toString("base64") }, m.sessionId);
+                { name: "access-control-allow-credentials", value: "true" }, { name: "access-control-allow-methods", value: "GET,POST,PUT,PATCH,OPTIONS" }, { name: "access-control-allow-headers", value: "content-type" }], body: Buffer.from(JSON.stringify(data)).toString("base64") }, m.sessionId);
         } catch (err) { if (!kapali && !/Invalid InterceptionId/.test(err.message)) hatalar.push(err.message); }
     };
     const { targetId } = await send("Target.createTarget", { url: "about:blank" });
@@ -114,21 +210,22 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await sayilariDogrula(3, 4);
     await bekle("document.querySelectorAll('.konu-alt .konu-hakimiyet').length===4");
     await bekle("document.querySelector('[aria-label=\"2 çalışma kartı\"]')");
-    assert.deepEqual(await evaluate("[...document.querySelectorAll('.konu-hakimiyet-satir')].map(e=>[e.children[0].firstElementChild.style.width,e.children[1].textContent,e.children[2].textContent])"), [
-        ["40%", "%40", "Zayıf"],
-        ["50%", "%50", "Geliştirilmeli"],
-        ["80%", "%80", "İyi"]
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.konu-alt .konu-hakimiyet-satir')].map(e=>[Math.round(parseFloat(e.children[0].firstElementChild.style.width)),e.children[1].textContent,e.children[2].textContent])"), [
+        [40, "%40", "Zayıf"],
+        [50, "%50", "Geliştirilmeli"],
+        [80, "%80", "İyi"],
+        [67, "%67", "Geliştirilmeli"],
     ]);
-    assert.deepEqual(await evaluate("[...document.querySelectorAll('.konu-soru-sayisi')].map(e=>e.textContent)"), ["10 soru", "10 soru", "5 soru", "4 soru"]);
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.konu-soru-sayisi')].map(e=>e.textContent)"), ["10 soru", "10 soru", "5 soru", "3 soru"]);
     assert.ok(await evaluate("[...document.querySelectorAll('.konu-alt-sayilari')].every(e=>{const [kart,soru]=e.children;return kart.offsetLeft===soru.offsetLeft && kart.offsetTop<soru.offsetTop})"));
-    assert.equal(await evaluate("document.querySelector('[data-durum=yeterli_veri_yok] .konu-hakimiyet-seviye').textContent"), "Yeterli Veri Yok");
-    assert.equal(await evaluate("document.querySelector('.konu-hakimiyet-bilgi').textContent.trim()"), "Hâkimiyet seviyeni belirlemek için en az 5 soru çözmelisin.");
+    assert.equal(await evaluate("document.querySelector('[data-durum=yeterli_veri_yok] .konu-hakimiyet-seviye').textContent"), "Henüz Veri Yok");
+    assert.equal(await evaluate("document.querySelector('.konu-hakimiyet-bilgi').textContent.trim()"), "Hâkimiyet seviyeni daha iyi belirlemek için en az 5 soru çözmelisin.");
     assert.equal(await evaluate("getComputedStyle(document.querySelector('.konu-hakimiyet-bilgi')).color"), "rgb(251, 191, 36)");
     const hakimiyetRenkleri = () => evaluate("[...document.querySelectorAll('.konu-hakimiyet-satir > span,.konu-hakimiyet-cubuk > span,.konu-hakimiyet-seviye,.konu-hakimiyet-bilgi')].map(e=>{const s=getComputedStyle(e);return [s.color,s.backgroundColor,s.borderColor]})");
     const koyuHakimiyetRenkleri = await hakimiyetRenkleri();
     const cubukOrani = () => evaluate("(()=>{const e=document.querySelector('.konu-hakimiyet-cubuk'),genislik=e.getBoundingClientRect().width;e.style.flex='1 0 36px';e.style.minWidth='0';const eski=e.getBoundingClientRect().width;e.removeAttribute('style');return genislik/eski})()");
     assert.ok(Math.abs(await cubukOrani() - .8) < .01);
-    assert.equal(await evaluate("document.querySelectorAll('.konu-ana .konu-hakimiyet').length"), 0);
+    assert.equal(await evaluate("document.querySelectorAll('.konu-ana .konu-hakimiyet').length"), 3);
     const konuStili = await evaluate("(()=>{const e=document.querySelector('.konu-ana');return {zemin:getComputedStyle(e).backgroundColor,kenar:getComputedStyle(e).borderColor,baslik:getComputedStyle(document.querySelector('.konu-ana-baslik')).fontSize}})()");
     assert.equal(await evaluate("document.querySelector('.konu-ders-koku h3').textContent"), ders.dersAdi);
     assert.deepEqual(await evaluate("[...document.querySelectorAll('.konu-dosya-adi')].map(e=>e.textContent)"), materyaller.map(m => m.orijinalDosyaAdi));
@@ -145,6 +242,7 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await evaluate("document.querySelector('.konu-dal-ac').click()");
     await bekle("document.querySelector('.konu-dal-ac').getAttribute('aria-expanded')==='false'");
     assert.ok(await evaluate("document.querySelector('.konu-altlar').hidden"));
+    assert.ok(await evaluate("document.querySelector('.konu-ana .konu-hakimiyet').textContent.includes('%45')"));
     await sayilariDogrula(3, 4); // Kapalı dallar toplamdan düşmemeli.
     // Native butonun klavye davranışı da çalışmalı.
     await evaluate("document.querySelector('.konu-dal-ac').focus()");
@@ -164,8 +262,8 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await writeFile(mobil, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: 390, height: Math.ceil(cssContentSize.height), scale: 1 } })).data, "base64"));
     await ac(sayfa, "light"); await hazir(); await tasmiyor();
     assert.equal(await evaluate("document.querySelector('.ders-konu-sayfasi').dataset.tema"), "acik");
-    await bekle("document.querySelectorAll('.konu-hakimiyet').length===4");
-    assert.deepEqual(await hakimiyetRenkleri(), koyuHakimiyetRenkleri);
+    await bekle("document.querySelectorAll('.konu-hakimiyet').length===7");
+    assert.notDeepEqual(await hakimiyetRenkleri(), koyuHakimiyetRenkleri);
     assert.ok(Math.abs(await cubukOrani() - .8) < .01);
     assert.ok(await evaluate("[...document.querySelectorAll('.konu-alt,.konu-hakimiyet')].every(e=>e.scrollWidth<=e.clientWidth+1)"));
     await tasmiyor();
@@ -223,8 +321,67 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     assert.ok(istekler.some(i => i.path === `/dersler/${dersId}/konu-haritasi`));
     assert.ok(istekler.some(i => i.path === `/materyaller/ders/${dersId}`));
     assert.ok(istekler.every(i => i.method === "GET"));
+
+    senaryo = "plan";
+    const planListesi = "/panel/calisma-plani";
+    const dugme = (ad, kapsam = "document") => `[...((${kapsam})?.querySelectorAll('button') ?? [])].find(e=>e.textContent.trim()===${JSON.stringify(ad)})`;
+    const tikla = async (ad, kapsam) => {
+        const ifade = dugme(ad, kapsam);
+        await bekle(`${ifade} && !${ifade}.disabled`);
+        await evaluate(`${ifade}.click()`);
+    };
+    await ac(planListesi, "light");
+    await tikla("Çalışma Planı Oluştur");
+    await bekle("document.querySelectorAll('dialog[open] input[type=radio]').length===2");
+    assert.equal(planKaydi, false);
+    assert.equal(await evaluate("document.querySelector('dialog button[type=submit]').disabled"), true);
+    await tasmiyor();
+    await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await bekle("!document.querySelector('dialog[open]')");
+    assert.equal(await evaluate("document.activeElement.textContent.trim()"), "Çalışma Planı Oluştur");
+    await tikla("Çalışma Planı Oluştur");
+    await bekle("document.querySelectorAll('dialog input[type=radio]').length===2");
+    await evaluate("document.querySelectorAll('dialog input[type=radio]')[1].click()");
+    await tikla("Plan Oluştur");
+    await bekle(`location.pathname==='${planListesi}/${planId}'`);
+    await bekle(dugme("Konu Tekrarını Tamamla"));
+    assert.ok(await evaluate("!document.body.innerText.includes('Planı Yenile') && !document.body.innerText.includes('Orta Özet')"));
+    assert.equal(istekler.filter(i => i.path.endsWith("/ozetler")).length, 1);
+    await ac(`${planListesi}/${planId}`, "dark");
+    await bekle(dugme("Konu Tekrarını Tamamla"));
+    await tikla("Konu Tekrarını Tamamla");
+    await bekle("document.body.innerText.includes('Büyüme hızını nasıl gösteririz?')");
+    assert.ok(await evaluate("!document.body.innerText.includes('İlgisiz kart')"));
+    await evaluate("document.querySelector('[aria-label=\"Konu Filtresi, Tüm Alt Konular\"]').click()");
+    const bosAltKonu = "[...document.querySelectorAll('[role=option]')].find(e=>e.textContent.includes('Zaman ve alan karmaşıklığı'))";
+    await bekle(bosAltKonu);
+    await evaluate(`${bosAltKonu}.click()`);
+    await bekle("document.body.innerText.includes('Bu konuya ait çalışma kartı bulunamadı.')");
+    await tikla("Tüm kartlara dön");
+    await evaluate("document.querySelector('[aria-label=\"Yıldız ekle\"]').click()");
+    await bekle("document.querySelector('[aria-label=\"Yıldızı kaldır\"]')");
+    await evaluate("document.querySelector('[aria-label=\"Cevabı görmek için kartı çevir\"]').click()");
+    await bekle("document.body.innerText.includes('Cevabı ne kadar kolay hatırladınız?')");
+    assert.equal(await evaluate(`${dugme("Kart Tekrarını Tamamla")}.disabled`), true);
+    await evaluate("[...document.querySelectorAll('button')].find(e=>e.textContent.startsWith('Orta')&&e.textContent.includes('gün')).click()");
+    await tikla("Kart Tekrarını Tamamla");
+    await bekle("document.body.innerText.includes('Bu konuya ait tekrar edilmesi gereken yanlış sorun bulunmuyor.')");
+    await tikla("Sonraki Adıma Geç");
+    await bekle(dugme("Testi Oluştur"));
+    assert.equal(istekler.filter(i => i.path.endsWith("/test") && i.method === "POST").length, 0);
+    await tikla("Testi Oluştur");
+    await bekle("location.pathname.endsWith('/coz')");
+    await tikla("Testi Bitir");
+    await tikla("Testi Bitir", "document.querySelector('[role=dialog]')");
+    await bekle(`location.pathname==='${planListesi}/${planId}' && document.body.innerText.includes('Tebrikler! Çalışma planını tamamladın.')`);
+    await bekle("document.body.innerText.includes('Cevapları İncele (20 Soru)')");
+    assert.ok(await evaluate("document.body.innerText.includes('3 tamamlanan · 1 atlanan')"));
+    await tasmiyor();
+    await tikla("Yeni Çalışma Planı Oluştur");
+    await bekle("document.querySelector('dialog[open]')");
     assert.deepEqual(hatalar, []);
-    console.log(JSON.stringify({ sonuc: "başarılı", senaryolar: ["gerçek API şeması", "salt okunur materyaller", "konu seçimi", "aç-kapat ve klavye", "masaüstü/mobil/açık tema", "uzun başlık ve 120 alt konu", "boş durum", "bağımsız API hataları", "ders değişimi", "dinamik konu sayaçları", "Hazır sayfasında ortak kartlar ve korunan bölümler", "Hazır sayfasında mobil ve uzun konu listesi"], istekSayisi: istekler.length, masaustu, mobil, hazirMasaustu }));
+    console.log(JSON.stringify({ sonuc: "başarılı", senaryolar: ["Konular ve Hazır sayfası", "hâkimiyet ve ön değerlendirme", "klavye, temalar, mobil ve uzun konu listesi", "ders seçimi ve odak", "yenileme sonrası plan", "kayıtlı özet", "kart kapsamı, yıldızlama ve değerlendirme", "yanlış adımını atlama", "20 soruluk testten otomatik dönüş ve sonuç"], istekSayisi: istekler.length, masaustu, mobil, hazirMasaustu }));
 } finally {
     kapali = true;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id: 999999, method: "Browser.close" }));

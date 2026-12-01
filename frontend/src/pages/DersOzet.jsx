@@ -112,10 +112,10 @@ function OzetListeBolumu({ baslik, ikon, ogeler, isDark, vurgu = "violet" }) {
     );
 }
 
-function OzetIcerigi({ ozet, baslik, isDark }) {
+export function OzetIcerigi({ ozet, baslik, isDark, uzunluguGizle = false }) {
     const icerik = ozet?.icerik || {};
     const kaynakAdlari = kaynakAdlariniGetir(ozet?.kullanilanKaynaklar);
-    const uzunlukEtiketi = uzunluklar.find((secenek) => secenek.deger === ozet?.uzunluk)?.etiket;
+    const uzunlukEtiketi = !uzunluguGizle && uzunluklar.find((secenek) => secenek.deger === ozet?.uzunluk)?.etiket;
     const tarih = ozet?.olusturulmaTarihi
         ? new Date(ozet.olusturulmaTarihi).toLocaleString("tr-TR", {
             day: "numeric",

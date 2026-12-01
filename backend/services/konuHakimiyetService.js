@@ -22,6 +22,32 @@ export const konuHakimiyetiniGetir = async (dersId, kullaniciId) => {
     return haritadanKonuHakimiyetiniGetir(filtre, harita);
 };
 
+export const dersHakimiyetiniGetir = async (dersId, kullaniciId) => {
+    const filtre = { dersId, kullaniciId };
+    const harita = await KonuHaritasi.findOne(filtre).select("anaKonular.konuId anaKonular.altKonular.konuId").lean();
+    const altKonular = await haritadanKonuHakimiyetiniGetir(filtre, harita);
+    return { altKonular, ...hakimiyetleriGrupla(harita, altKonular) };
+};
+
+export function hakimiyetleriGrupla(harita, altKonular) {
+    const analiz = new Map(altKonular.map(alt => [alt.konuId, alt]));
+    function ortalama(konular) {
+        const degerler = konular.filter(konu => konu?.gosterimYuzdesi != null);
+        const yuzde = degerler.length
+            ? degerler.reduce((toplam, konu) => toplam + konu.gosterimYuzdesi, 0) / degerler.length
+            : null;
+        return {
+            gosterimYuzdesi: yuzde, gosterimDurumu: hakimiyetDurumunuGetir(yuzde),
+            onDegerlendirme: degerler.some(konu => konu.onDegerlendirme),
+            degerlendirilen: degerler.length, toplam: konular.length,
+        };
+    }
+    const anaKonular = (harita?.anaKonular ?? []).map(ana => ({
+        konuId: ana.konuId, ...ortalama((ana.altKonular ?? []).map(alt => analiz.get(alt.konuId))),
+    }));
+    return { anaKonular, dersHakimiyeti: ortalama(anaKonular) };
+}
+
 const sayimlariBaslat = (harita) => {
     const sayimlar = new Map();
     for (const ana of harita?.anaKonular || []) {
@@ -55,8 +81,11 @@ const testSorulariniSay = (durum, test) => {
 
 const hakimiyetSonucu = ({ sayimlar }) => [...sayimlar.values()].map((sayim) => {
     const { soruSayisi, dogruSayisi } = sayim;
-    const yuzde = soruSayisi < EN_AZ_SORU ? null : dogruSayisi * 100 / soruSayisi;
-    return { ...sayim, yuzde, durum: hakimiyetDurumunuGetir(yuzde) };
+    const gosterimYuzdesi = soruSayisi ? dogruSayisi * 100 / soruSayisi : null;
+    const onDegerlendirme = soruSayisi > 0 && soruSayisi < EN_AZ_SORU;
+    const yuzde = onDegerlendirme ? null : gosterimYuzdesi;
+    return { ...sayim, yuzde, durum: hakimiyetDurumunuGetir(yuzde),
+        gosterimYuzdesi, gosterimDurumu: hakimiyetDurumunuGetir(gosterimYuzdesi), onDegerlendirme };
 });
 
 const testAkisiniAc = (filtre, konuIds, toplu = false) => Test.find({

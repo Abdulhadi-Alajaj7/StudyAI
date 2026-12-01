@@ -42,13 +42,15 @@ const metin = (deger, sinir, kod = "EKSIK_ALAN") => {
     return deger.trim();
 };
 
-export const testSorulariniDogrula = (veri, { soruSayisi, kaynaklar = [], izinliKonuIds = [] }) => {
+export const testSorulariniDogrula = (veri, { soruSayisi, kaynaklar = [], izinliKonuIds = [], kesinKonuDagilimi }) => {
     if (!Array.isArray(veri?.sorular) || veri.sorular.length !== soruSayisi) {
         throw new TestDogrulamaHatasi("SORU_SAYISI", `Yapay zekâ istenen ${soruSayisi} soruyu döndürmedi. Lütfen yeniden deneyin.`);
     }
     const kaynakHaritasi = new Map(kaynaklar.map((k) => [k.anahtar, k]));
     const konular = new Map(izinliKonuIds.map((k) => [k.konuId, k]));
-    return veri.sorular.map((ham) => {
+    const kotalar = new Map(kesinKonuDagilimi?.map(kota => [kota.konuId, { ...kota }]));
+    const soruMetinleri = new Set();
+    const sorular = veri.sorular.map((ham) => {
         const dogruCevap = metin(ham?.dogruCevap, 1, "DOGRU_CEVAP").toUpperCase();
         if (!SECENEKLER.includes(dogruCevap)) throw new TestDogrulamaHatasi("DOGRU_CEVAP");
         if (!Array.isArray(ham.secenekler) || ham.secenekler.length !== 4) throw new TestDogrulamaHatasi("SECENEK_FORMATI");
@@ -60,8 +62,21 @@ export const testSorulariniDogrula = (veri, { soruSayisi, kaynaklar = [], izinli
         secenekler.sort((a, b) => a.anahtar.localeCompare(b.anahtar));
         if (!ZORLUKLAR.includes(ham.zorluk)) throw new TestDogrulamaHatasi("ZORLUK_FORMATI");
         const konu = konular.get(typeof ham.konuId === "string" ? ham.konuId.trim() : "");
-        const referanslar = [...new Set(Array.isArray(ham.kaynakReferanslari) ? ham.kaynakReferanslari : [])]
-            .filter((ref) => typeof ref === "string" && kaynakHaritasi.has(ref));
+        const hamReferanslar = [...new Set(Array.isArray(ham.kaynakReferanslari) ? ham.kaynakReferanslari : [])];
+        const referanslar = hamReferanslar.filter(ref => typeof ref === "string" && kaynakHaritasi.has(ref));
+        const soruMetni = metin(ham.metin, 4000);
+        if (kesinKonuDagilimi) {
+            const kota = kotalar.get(konu?.konuId);
+            if (!kota || kota.zorluk !== ham.zorluk || kota.adet < 1) throw new TestDogrulamaHatasi("KESIN_KONU_ZORLUK_KOTASI");
+            if (!referanslar.length || referanslar.length !== hamReferanslar.length ||
+                referanslar.some(ref => !kaynakKonuKimlikleriniGetir(kaynakHaritasi.get(ref)).includes(konu.konuId))) {
+                throw new TestDogrulamaHatasi("KONU_KAYNAGI");
+            }
+            const anahtar = soruMetni.replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
+            if (soruMetinleri.has(anahtar)) throw new TestDogrulamaHatasi("TEKRAR_EDEN_SORU");
+            soruMetinleri.add(anahtar);
+            kota.adet--;
+        }
         const materyaller = new Map();
         for (const ref of referanslar) {
             const k = kaynakHaritasi.get(ref);
@@ -72,7 +87,7 @@ export const testSorulariniDogrula = (veri, { soruSayisi, kaynaklar = [], izinli
             materyaller.get(id).parcaIndeksleri.push(k.parcaIndex);
         }
         return {
-            metin: metin(ham.metin, 4000), aciklama: metin(ham.aciklama, 6000),
+            metin: soruMetni, aciklama: metin(ham.aciklama, 6000),
             secenekler, dogruCevap, zorluk: ham.zorluk,
             konuId: konu?.konuId || "", konuBasligi: konu?.baslik || "",
             kaynakReferanslari: referanslar,
@@ -80,4 +95,6 @@ export const testSorulariniDogrula = (veri, { soruSayisi, kaynaklar = [], izinli
             ogrenciCevabi: null, isaretli: false,
         };
     });
+    if ([...kotalar.values()].some(kota => kota.adet !== 0)) throw new TestDogrulamaHatasi("KESIN_KONU_ZORLUK_KOTASI");
+    return sorular;
 };

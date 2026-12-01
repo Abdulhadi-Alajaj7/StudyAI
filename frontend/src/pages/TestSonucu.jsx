@@ -56,11 +56,8 @@ const durumSunumu = {
     },
 };
 
-function TestSonucu() {
-    const { isDark, ders } = useOutletContext();
-    const { dersId, testId } = useParams();
+export function TestSonucuIcerigi({ isDark, ders, dersId, testId, planBaglantisi, gomulu = false, beklenenBaglanti }) {
     const navigate = useNavigate();
-    const planBaglantisi = planGorevBaglantisiniOku(useLocation().search);
     const [test, setTest] = useState(null);
     const [yukleniyor, setYukleniyor] = useState(true);
     const [hata, setHata] = useState("");
@@ -86,7 +83,9 @@ function TestSonucu() {
                     !sonucTesti?._id ||
                     sonucTesti.durum !== "tamamlandi" ||
                     !sonucTesti.sonuc ||
-                    !Array.isArray(sonucTesti.sorular)
+                    !Array.isArray(sonucTesti.sorular) ||
+                    (beklenenBaglanti && (sonucTesti.calismaPlaniId !== beklenenBaglanti.plan ||
+                        sonucTesti.planGorevId !== beklenenBaglanti.gorev))
                 ) {
                     throw new Error("Test sonucu yanıtı geçersiz döndü.");
                 }
@@ -112,7 +111,7 @@ function TestSonucu() {
             aktif = false;
             controller.abort();
         };
-    }, [dersId, testId]);
+    }, [dersId, testId, beklenenBaglanti]);
 
     const hedef = useMemo(() => testHedefBilgisi(test, { dersAdi: ders?.dersAdi }), [test, ders?.dersAdi]);
     const oran = basariOraniniGetir(test) ?? 0;
@@ -146,12 +145,12 @@ function TestSonucu() {
                 <ExclamationCircleIcon className="mx-auto h-10 w-10 text-rose-400" />
                 <h1 className={`mt-4 text-[19px] font-bold ${metinAna}`}>Sonuç görüntülenemedi</h1>
                 <p className={`mx-auto mt-2 max-w-lg text-[13px] leading-6 ${metinIkincil}`}>{hata || "Test sonucu bulunamadı."}</p>
-                <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
+                {!gomulu && <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
                     <button type="button" onClick={() => navigate(testlerYolu, { replace: true })} className={`inline-flex h-10 items-center justify-center gap-2 rounded-xl border px-4 text-[12px] font-bold ${isDark ? "border-[#334660] text-[#D7DEEA]" : "border-[#DDE2EA] text-[#475569]"}`}><ArrowLeftIcon className="h-4 w-4" />Testlere Dön</button>
                     {tamamlanmadi && <button type="button" onClick={() => navigate(testCozmeYolu(dersId, testId) +
                         (planBaglantisi ? planGorevSorgusu(planBaglantisi.plan, planBaglantisi.gorev) : ""), { replace: true })}
                         className="h-10 rounded-xl bg-[#5B50E6] px-4 text-[12px] font-bold text-white">Teste Devam Et</button>}
-                </div>
+                </div>}
             </section>
         );
     }
@@ -172,7 +171,7 @@ function TestSonucu() {
                             </p>
                         </div>
                     </div>
-                    <button type="button" onClick={() => navigate(testlerYolu)} className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl border px-4 text-[12px] font-bold ${isDark ? "border-[#334660] bg-[#132139] text-[#D6DDEA]" : "border-[#DDE2EA] bg-white text-[#475569]"}`}><ArrowLeftIcon className="h-4 w-4" />Testlere Geri Dön</button>
+                    {!gomulu && <button type="button" onClick={() => navigate(testlerYolu)} className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl border px-4 text-[12px] font-bold ${isDark ? "border-[#334660] bg-[#132139] text-[#D6DDEA]" : "border-[#DDE2EA] bg-white text-[#475569]"}`}><ArrowLeftIcon className="h-4 w-4" />Testlere Geri Dön</button>}
                 </div>
             </section>
 
@@ -290,6 +289,13 @@ function TestSonucu() {
             </section>
         </div>
     );
+}
+
+function TestSonucu() {
+    const { isDark, ders } = useOutletContext();
+    const { dersId, testId } = useParams();
+    const planBaglantisi = planGorevBaglantisiniOku(useLocation().search);
+    return <TestSonucuIcerigi {...{ isDark, ders, dersId, testId, planBaglantisi }} />;
 }
 
 export default TestSonucu;

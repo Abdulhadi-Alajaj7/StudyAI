@@ -21,9 +21,7 @@ const ZORLUKLAR = [
   { id: "kolay", ad: "Kolay", renk: "border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10" },
 ];
 
-function DersCalismaKartlari() {
-  const { isDark } = useOutletContext();
-  const { dersId } = useParams();
+export function CalismaKartlariIcerigi({ isDark, dersId, planKapsami, planEylemleri }) {
   const [kartlar, setKartlar] = useState([]);
   const [yukleniyor, setYukleniyor] = useState(true);
   const [olusturuluyor, setOlusturuluyor] = useState(false);
@@ -48,18 +46,20 @@ function DersCalismaKartlari() {
 
   const kartVar = kartlar.length > 0;
   useEffect(() => {
-    if (!kartVar) return;
+    if (!kartVar || planKapsami) return;
     const controller = new AbortController();
     dersOzetiApi.konuHaritasiniGetir(dersId, controller.signal)
       .then(({ data }) => { if (!controller.signal.aborted) setHarita({ dersId, veri: data.harita }); })
       .catch(() => { if (!controller.signal.aborted) setHarita({ dersId, hata: true }); });
     return () => controller.abort();
-  }, [dersId, kartVar]);
+  }, [dersId, kartVar, planKapsami]);
 
   useEffect(() => {
     const controller = new AbortController();
     api.tekrarlariGetir(dersId, controller.signal)
-      .then(({ data }) => { if (!controller.signal.aborted) setTekrarBilgisi({ dersId, bekleyen: data.bekleyen }); })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setTekrarBilgisi({ dersId, bekleyen: data.bekleyen, kartlar: data.kartlar ?? [] });
+      })
       .catch(() => { if (!controller.signal.aborted) setTekrarBilgisi({ dersId, hata: true }); });
     return () => controller.abort();
   }, [dersId, tekrarYenile, uretim.uretimSuruyor]);
@@ -125,22 +125,33 @@ function DersCalismaKartlari() {
       ? "Kartlar henüz tamamlanamadı. Kayıtlı ilerleme korunuyor; daha sonra tekrar başlatabilirsiniz."
       : "Dersin önemli bilgileri çalışma kartlarına dönüştürülecek.";
 
-  const gosterilenKartlar = uretimAktif || uretimHatasi || uretim.yeniKonuKartlariGerekli ? [] : kartlar;
-  const konular = useMemo(() => kartKonuSecenekleri(harita?.dersId === dersId ? harita.veri : null), [harita, dersId]);
-  const konuFiltreleri = useMemo(() => kartKonuFiltresiHazirla(konular, gosterilenKartlar, harita?.dersId === dersId && !harita.hata),
-    [konular, gosterilenKartlar, harita, dersId]);
-  const sayilar = useMemo(() => ({
-    tum: gosterilenKartlar.length,
-    gorulmeyen: gosterilenKartlar.filter(k => !k.goruldu).length,
-    gorulen: gosterilenKartlar.filter(k => k.goruldu).length,
-    yildizli: gosterilenKartlar.filter(k => k.yildizli).length,
-  }), [gosterilenKartlar]);
-  const filtrelenmis = useMemo(() => gosterilenKartlar.filter(k =>
-    kartKonuyaUyuyor(k, konuSecimi, konular) && (filtre === "tum" ||
+  const dersKartlari = uretimAktif || uretimHatasi || uretim.yeniKonuKartlariGerekli ? [] : kartlar;
+  const kapsamIds = planKapsami && new Set([planKapsami.konuId, ...planKapsami.altKonular.map(alt => alt.konuId)]);
+  const gosterilenKartlar = kapsamIds ? dersKartlari.filter(kart => kapsamIds.has(kart.konuId)) : dersKartlari;
+  const vadesiGelenler = new Set(tekrarBilgisi?.kartlar?.map(kart => kart._id));
+  const konular = useMemo(() => kartKonuSecenekleri(planKapsami
+    ? { durum: "hazir", anaKonular: [{ ...planKapsami, baslik: planKapsami.konuAdi }] }
+    : harita?.dersId === dersId ? harita.veri : null).filter(konu => !planKapsami || konu.id !== `konu:${planKapsami.konuId}`),
+  [harita, dersId, planKapsami]);
+  const konuFiltreleri = planKapsami ? [{ id: "", ad: "Tüm Alt Konular" }, ...konular]
+    : kartKonuFiltresiHazirla(konular, gosterilenKartlar, harita?.dersId === dersId && !harita.hata);
+  const filtreler = planKapsami ? [...FILTRELER, { id: "tekrar", ad: "Bugünkü Tekrarlar" }] : FILTRELER;
+  const konuKartlari = gosterilenKartlar.filter(kart => kartKonuyaUyuyor(kart, konuSecimi, konular));
+  const sayilanKartlar = planKapsami ? konuKartlari : gosterilenKartlar;
+  const sayilar = {
+    tum: sayilanKartlar.length,
+    gorulmeyen: sayilanKartlar.filter(k => !k.goruldu).length,
+    gorulen: sayilanKartlar.filter(k => k.goruldu).length,
+    yildizli: sayilanKartlar.filter(k => k.yildizli).length,
+    tekrar: planKapsami ? sayilanKartlar.filter(k => vadesiGelenler.has(k._id)).length : 0,
+  };
+  const filtrelenmis = konuKartlari.filter(k =>
+    filtre === "tum" ||
     (filtre === "gorulmeyen" && !k.goruldu) ||
     (filtre === "gorulen" && k.goruldu) ||
-    (filtre === "yildizli" && k.yildizli))
-  ), [gosterilenKartlar, filtre, konuSecimi, konular]);
+    (filtre === "yildizli" && k.yildizli) ||
+    (filtre === "tekrar" && vadesiGelenler.has(k._id))
+  );
   const aktifIndex = Math.min(index, Math.max(0, filtrelenmis.length - 1));
   const aktif = filtrelenmis[aktifIndex];
 
@@ -210,6 +221,7 @@ function DersCalismaKartlari() {
       setKartlar(eski => eski.map(k => k._id === kart._id
         ? (degisiklik.zorluk ? r.data.kart : { ...k, goruldu, yildizli }) : k));
       if (degisiklik.zorluk) {
+        if (planKapsami) setTekrarBilgisi(eski => eski && { ...eski, kartlar: eski.kartlar?.filter(k => k._id !== kart._id) });
         if (r.data.kart.zorluk === null) setTekrarBilgilendirmesi("Bu kartı art arda iki kez kolay olarak değerlendirdiğin için tekrar listesinden çıkarıldı.");
         setTekrarYenile(sayi => sayi + 1);
       }
@@ -248,7 +260,7 @@ function DersCalismaKartlari() {
   };
 
   return <section className={`space-y-6 ${metin}`}>
-    <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-2 lg:gap-3">
+    {!planKapsami && <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-2 lg:gap-3">
       <div className="flex items-center gap-4">
         <div className="rounded-2xl bg-violet-500/15 p-3"><RectangleStackIcon className="h-7 w-7 text-violet-400" /></div>
         <div><h2 className="text-[25px] font-bold">Çalışma Kartları</h2><p className={`text-[13px] ${ikincil}`}>Konularını hatırla, bilgini pekiştir.</p></div>
@@ -262,18 +274,18 @@ function DersCalismaKartlari() {
               : tekrarBilgisi.bekleyen ? `${tekrarBilgisi.bekleyen} kart tekrar edilmeyi bekliyor.` : "Bugün tekrar edilecek kartın yok."}</p>
         </div>
       </Link>
-    </div>
+    </div>}
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Kart filtreleri">
-      {FILTRELER.map(({ id, ad }) => <button type="button" key={id} onClick={() => filtreDegistir(id)}
+      {filtreler.map(({ id, ad }) => <button type="button" key={id} onClick={() => filtreDegistir(id)}
         aria-pressed={filtre === id}
         className={`rounded-2xl border p-5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400 ${filtre === id
           ? isDark ? "border-violet-500 bg-violet-500/10" : "border-violet-500 bg-violet-50"
           : panel + " hover:border-violet-500/50"}`}>
         <p className={`text-xs ${filtre === id ? "text-violet-400" : ikincil}`}>{ad}</p>
-        <p className="mt-2 text-3xl font-bold">{sayilar[id]}</p>
+        <p className="mt-2 text-3xl font-bold">{id === "tekrar" && (tekrarBilgisi?.dersId !== dersId || tekrarBilgisi.hata) ? "—" : sayilar[id]}</p>
       </button>)}
     </div>
-    {!yukleniyor && gosterilenKartlar.length > 0 && !uretimAktif && !uretim.dersKartTamamlandi && !uretimHatasi && (
+    {!planKapsami && !yukleniyor && gosterilenKartlar.length > 0 && !uretimAktif && !uretim.dersKartTamamlandi && !uretimHatasi && (
       <div className="flex flex-wrap items-center gap-3">
         {!uretimAktif && !uretim.dersKartTamamlandi && !uretimHatasi &&
           <button type="button" onClick={olustur} className="rounded-xl bg-[#705CF5] px-4 py-2 text-sm font-semibold text-white">
@@ -291,7 +303,7 @@ function DersCalismaKartlari() {
         {uretim.toplamGrupSayisi > 0 && <span className="text-xs font-semibold text-violet-400">
           {uretim.islenenGrupSayisi || 0} / {uretim.toplamGrupSayisi} metin bölümü
         </span>}
-        {!uretimAktif && uretimHatasi && <button type="button" onClick={olustur}
+        {!planKapsami && !uretimAktif && uretimHatasi && <button type="button" onClick={olustur}
           className="rounded-lg border border-violet-400/50 px-3 py-2 font-semibold text-violet-400">
           Yeniden Dene
         </button>}
@@ -299,11 +311,18 @@ function DersCalismaKartlari() {
     )}
     {hata && <p role="alert" className="rounded-xl border border-rose-400/40 bg-rose-500/10 p-4 text-sm text-rose-400">{hata}</p>}
     {tekrarBilgilendirmesi && <p role="status" className={`rounded-xl border p-4 text-sm ${panel}`}>{tekrarBilgilendirmesi}</p>}
-    {!yukleniyor && gosterilenKartlar.length > 0 && <div className="mx-auto flex max-w-5xl justify-end">
+    {!yukleniyor && (gosterilenKartlar.length > 0 || (planKapsami && dersKartlari.length > 0)) && <div className="mx-auto flex max-w-5xl justify-end">
       <div className="w-full min-w-0 sm:w-64"><KartKonuFiltresi secenekler={konuFiltreleri} deger={konuSecimi}
         onSec={konuDegistir} isDark={isDark} disabled={kaydediliyor} /></div>
     </div>}
-    {yukleniyor ? <div role="status" className="py-14 text-center">Kartlar yükleniyor...</div> : !gosterilenKartlar.length ?
+    {yukleniyor ? <div role="status" className="py-14 text-center">Kartlar yükleniyor...</div> : planKapsami && !gosterilenKartlar.length ?
+      !hata && !uretimAktif && <div className={`space-y-3 rounded-2xl border p-6 ${panel}`} role="status">
+        <p className="font-semibold">{dersKartlari.length ? "Bu konuya ait çalışma kartı bulunmuyor." : "Bu derse ait henüz çalışma kartı bulunmuyor."}</p>
+        {!dersKartlari.length && <>
+          <p className={ikincil}>Çalışma kartlarını oluşturmak için dersin Çalışma Kartları sayfasına gidebilirsin.</p>
+          <Link to={dersDetayYolu(dersId, "calisma-kartlari")} className="inline-flex font-semibold text-violet-500 underline">Kart Oluşturmaya Git</Link>
+        </>}
+      </div> : !gosterilenKartlar.length ?
       <div className={`flex min-h-[380px] flex-col items-center justify-center rounded-2xl border p-8 text-center ${panel}`}>
         <RectangleStackIcon className="h-14 w-14 text-violet-400" />
         <h3 className="mt-5 text-xl font-bold">Bilgilerini kartlarla kalıcı hâle getir</h3>
@@ -319,7 +338,9 @@ function DersCalismaKartlari() {
       </div> : !aktif ?
       <div className={`rounded-2xl border p-14 text-center ${panel}`}>
         <StarIcon className="mx-auto h-10 w-10 text-violet-400" />
-        <p className="mt-4 font-semibold">{konuSecimi ? "Bu konuya ait çalışma kartı bulunamadı." : "Bu grupta henüz kart bulunmuyor."}</p>
+        <p className="mt-4 font-semibold">{filtre === "tekrar" && tekrarBilgisi?.hata ? "Bugünkü tekrarlar yüklenemedi."
+          : filtre === "tekrar" ? "Bu kapsamda bugün tekrar edilecek kartın yok."
+            : konuSecimi ? "Bu konuya ait çalışma kartı bulunamadı." : "Bu grupta henüz kart bulunmuyor."}</p>
         <button type="button" onClick={() => { konuDegistir(""); filtreDegistir("tum"); }} className="mt-4 text-sm font-semibold text-violet-400 hover:underline">Tüm kartlara dön</button>
       </div> :
       <div className="mx-auto max-w-5xl space-y-4">
@@ -350,6 +371,17 @@ function DersCalismaKartlari() {
         </div>}
         <p className={`break-all px-1 text-xs ${ikincil}`}>{aktif.uretimYontemi === "genel" ? "Bilgi türü: Genel akademik bilgi (ders dosyasında ayrıntı yok)" : `Kaynak: ${[...new Set((aktif.kaynaklar || []).map(k => k.dosyaAdi))].join(", ")}` }</p>
       </div>}
-  </section>;
+    {planEylemleri?.({
+      kaydediliyor,
+      degerlendirildi: gosterilenKartlar.some(kart => kart.sonDegerlendirmeTarihi &&
+        Date.parse(kart.sonDegerlendirmeTarihi) >= Date.parse(planKapsami.baslamaTarihi)),
+    })}
+    </section>;
+}
+
+function DersCalismaKartlari() {
+  const { isDark } = useOutletContext();
+  const { dersId } = useParams();
+  return <CalismaKartlariIcerigi isDark={isDark} dersId={dersId} />;
 }
 export default DersCalismaKartlari;

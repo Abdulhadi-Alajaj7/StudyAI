@@ -115,6 +115,8 @@
 
 .konu-hakimiyet { display: block; margin-top: 7px; color: var(--hakimiyet-renk, #a7b0c2); font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .konu-hakimiyet-baslik { display: block; margin-bottom: 3px; color: var(--konu-ikincil); }
+.konu-ana-hakimiyet { margin-top: 12px; }
+.konu-hakimiyet-kapsam { display: block; margin-top: 4px; color: var(--konu-ikincil); }
 .konu-hakimiyet-satir { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
 .konu-hakimiyet-cubuk { flex: .8 0 0; min-width: 28.8px; height: 5px; border-radius: 999px; background: #26334a; overflow: hidden; }
 .konu-hakimiyet-cubuk > span { display: block; height: 100%; border-radius: inherit; background: currentColor; }

@@ -6,30 +6,34 @@ const hakimiyetEtiketleri = {
     zayif: "Zayıf",
     gelistirilmeli: "Geliştirilmeli",
     iyi: "İyi",
-    yeterli_veri_yok: "Yeterli Veri Yok"
+    yeterli_veri_yok: "Henüz Veri Yok"
 };
-const yuzdeBicimi = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 1 });
+const yuzdeBicimi = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 0 });
 
-function HakimiyetDurumu({ analiz }) {
+function HakimiyetDurumu({ analiz, ana = false }) {
     if (!analiz) return null;
-    return <span className="konu-hakimiyet" data-durum={analiz.durum}>
-        {analiz.durum === "yeterli_veri_yok" ? <>
-            <span className="konu-hakimiyet-seviye">{hakimiyetEtiketleri[analiz.durum]}</span>
-            <span className="konu-hakimiyet-bilgi"><InformationCircleIcon aria-hidden="true" />
-                Hâkimiyet seviyeni belirlemek için en az 5 soru çözmelisin.
-            </span>
-        </> : <>
-            <span className="konu-hakimiyet-baslik">Konu Hâkimiyeti</span>
-            <span className="konu-hakimiyet-satir">
-                <span className="konu-hakimiyet-cubuk" aria-hidden="true"><span style={{ width: `${analiz.yuzde}%` }} /></span>
-                <span>{yuzdeBicimi.format(analiz.yuzde / 100)}</span>
-                <span className="konu-hakimiyet-seviye">{hakimiyetEtiketleri[analiz.durum]}</span>
-            </span>
-        </>}
+    const yuzde = analiz.gosterimYuzdesi ?? analiz.yuzde ?? null;
+    const durum = analiz.gosterimDurumu ?? analiz.durum;
+    return <span className={`konu-hakimiyet ${ana ? "konu-ana-hakimiyet" : ""}`} data-durum={durum}>
+        <span className="konu-hakimiyet-baslik">{ana ? "Ana Konu Hâkimiyeti" : "Konu Hâkimiyeti"}</span>
+        <span className="konu-hakimiyet-satir">
+            {yuzde !== null && <>
+                <span className="konu-hakimiyet-cubuk" aria-hidden="true"><span style={{ width: `${yuzde}%` }} /></span>
+                <span>{yuzdeBicimi.format(yuzde / 100)}</span>
+            </>}
+            <span className="konu-hakimiyet-seviye">{hakimiyetEtiketleri[durum]}</span>
+            {analiz.onDegerlendirme && <span className="konu-hakimiyet-seviye">Ön Değerlendirme</span>}
+        </span>
+        {ana && analiz.degerlendirilen > 0 && <span className="konu-hakimiyet-kapsam">
+            {analiz.toplam} alt konunun {analiz.degerlendirilen} tanesi değerlendirildi.
+        </span>}
+        {!ana && analiz.onDegerlendirme && <span className="konu-hakimiyet-bilgi"><InformationCircleIcon aria-hidden="true" />
+            Hâkimiyet seviyeni daha iyi belirlemek için en az 5 soru çözmelisin.
+        </span>}
     </span>;
 }
 
-function KonuDali({ ana, index, secili, onSec, kartSayilari, konuHakimiyeti }) {
+function KonuDali({ ana, index, secili, onSec, kartSayilari, konuHakimiyeti, anaKonuHakimiyeti }) {
     const [acik, setAcik] = useState(true);
     const id = useId();
     const altKonular = ana.altKonular || [];
@@ -37,7 +41,9 @@ function KonuDali({ ana, index, secili, onSec, kartSayilari, konuHakimiyeti }) {
         <div className={`konu-ana ${secili === ana.konuId ? "konu-secili" : ""}`}>
             <button type="button" className="konu-ana-sec" aria-pressed={secili === ana.konuId} onClick={() => onSec(ana.konuId)}>
                 <span className="konu-sira" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-                <span className="konu-yazi"><span className="konu-ana-baslik">{ana.baslik}</span>{ana.aciklama && <span className="konu-aciklama">{ana.aciklama}</span>}</span>
+                <span className="konu-yazi"><span className="konu-ana-baslik">{ana.baslik}</span>{ana.aciklama && <span className="konu-aciklama">{ana.aciklama}</span>}
+                    <HakimiyetDurumu analiz={anaKonuHakimiyeti?.get(ana.konuId)} ana />
+                </span>
 
                 {secili === ana.konuId && <CheckIcon className="konu-secim-simgesi" aria-hidden="true" />}
             </button>
@@ -75,8 +81,9 @@ function KonuDali({ ana, index, secili, onSec, kartSayilari, konuHakimiyeti }) {
     </li>;
 }
 
-export default function KonuHaritasiListesi({ anaKonular, kartSayilari = null, konuHakimiyeti = null }) {
+export default function KonuHaritasiListesi({ anaKonular, kartSayilari = null, konuHakimiyeti = null, anaKonuHakimiyeti = null }) {
     const [secili, setSecili] = useState(null);
     return <ol className="konu-dallar" aria-label="Ders konuları">{anaKonular.map((ana, i) =>
-        <KonuDali key={ana.konuId || ana._id || i} ana={ana} index={i} secili={secili} onSec={setSecili} kartSayilari={kartSayilari} konuHakimiyeti={konuHakimiyeti} />)}</ol>;
+        <KonuDali key={ana.konuId || ana._id || i} ana={ana} index={i} secili={secili} onSec={setSecili} kartSayilari={kartSayilari}
+            konuHakimiyeti={konuHakimiyeti} anaKonuHakimiyeti={anaKonuHakimiyeti} />)}</ol>;
 }

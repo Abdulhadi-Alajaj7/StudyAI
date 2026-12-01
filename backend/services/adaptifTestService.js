@@ -10,6 +10,20 @@ const kurallar = {
     iyi: { zorluk: "zor", soruSayisi: 10, tanilayici: false },
 };
 
+export const planTestSoruSayisi = 20;
+
+export function planTestDagiliminiOlustur(altKonular, analiz) {
+    const sonuclar = new Map(analiz.map(konu => [konu.konuId, konu]));
+    const adaylar = altKonular.map(konu => ({ konuId: konu.konuId, sonuc: sonuclar.get(konu.konuId) }));
+    adaylar.sort((a, b) => (a.sonuc?.gosterimYuzdesi ?? -1) - (b.sonuc?.gosterimYuzdesi ?? -1));
+    const secilenler = adaylar.slice(0, planTestSoruSayisi);
+    return secilenler.map(({ konuId, sonuc }, sira) => ({
+        konuId,
+        adet: Math.floor(planTestSoruSayisi / secilenler.length) + Number(sira < planTestSoruSayisi % secilenler.length),
+        zorluk: kurallar[sonuc?.durum ?? "yeterli_veri_yok"].zorluk,
+    }));
+}
+
 const adaptifAltKonular = (harita) => (harita?.anaKonular || []).flatMap(ana => ana.altKonular || [])
     .filter(({ konuId }) => typeof konuId === "string" && konuId.length > 0 &&
         konuId.length <= 200 && konuId === konuId.trim());

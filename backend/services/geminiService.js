@@ -665,6 +665,7 @@ const testKaynakPaketiniSec = (kaynaklar, konuIds, eslesmeZorunlu) => {
 export const geminiIleTestSorulariUret = async ({
     dersBilgisi = {}, kapsamTuru, hedefBasligi = "", soruSayisi,
     zorlukDagilimi, konuDagilimi = [], kaynaklar = [], izinliKonuIds = [],
+    kesinKonuDagilimi,
     konuEslesmeleriZorunlu = false,
     modelAdi = process.env.GEMINI_TEST_MODELI || VARSAYILAN_GEMINI_MODELI,
 }, bagimliliklar = {}) => {
@@ -676,7 +677,9 @@ export const geminiIleTestSorulariUret = async ({
         `Kapsam: ${kapsamTuru}\nSeçilen hedef: ${hedefBasligi}`,
         `Tam ${soruSayisi} soru üret.`,
         `Konular: ${JSON.stringify(izinliKonuIds)}`,
-        `${kurallar.esit ? "Kesin konu kotaları" : "En az konu kotaları"}: ${JSON.stringify(kurallar.konuIds.map((konuId) => ({ konuId, adet: kurallar.konuAdedi })))}`,
+        kesinKonuDagilimi
+            ? `Kesin konu ve zorluk kotaları: ${JSON.stringify(kesinKonuDagilimi)}. Her soruyu kendi konu ve zorluk kotasına yaz. Her soru için yalnızca o konuya bağlı en az bir kaynak referansı ver.`
+            : `${kurallar.esit ? "Kesin konu kotaları" : "En az konu kotaları"}: ${JSON.stringify(kurallar.konuIds.map((konuId) => ({ konuId, adet: kurallar.konuAdedi })))}`,
         `Zorluk kotaları: ${JSON.stringify(zorlukDagilimi)}`,
         "<KAYNAK_ICERIGI>",
         ...secilenKaynaklar.map((k) => `[KAYNAK ${k.anahtar}] [KONULAR: ${k.konuIds.join(", ") || "eski harita; içeriğe göre izinli konuyu seç"}]\n${k.icerik}`),
@@ -699,7 +702,7 @@ export const geminiIleTestSorulariUret = async ({
     });
     let sorular;
     try {
-        sorular = testSorulariniDogrula(sonuc.veri, { soruSayisi, kaynaklar: secilenKaynaklar, izinliKonuIds });
+        sorular = testSorulariniDogrula(sonuc.veri, { soruSayisi, kaynaklar: secilenKaynaklar, izinliKonuIds, kesinKonuDagilimi });
     } catch (hata) {
         hata.tanilama = { ...sonuc.tanilama, ...hata.tanilama, apiCagriSayisi: apiCagriButcesi.kullanilan };
         throw hata;

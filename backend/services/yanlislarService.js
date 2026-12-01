@@ -9,11 +9,12 @@ const soruDurumu = (soru) => {
     return soru.ogrenciCevabi === soru.dogruCevap ? "duzeltildi" : "yanlis";
 };
 
-const soruGecmisiniGetir = async (kullaniciId, dersler, soruIds, yalnizKimlikler = false) => {
+const soruGecmisiniGetir = async (kullaniciId, dersler, soruIds, yalnizKimlikler = false, konuIds) => {
     if (!dersler.length) return [];
     const dersAdlari = new Map(dersler.map(ders => [String(ders._id), ders.dersAdi]));
     const filtre = { kullaniciId, dersId: { $in: dersler.map(ders => ders._id) }, durum: "tamamlandi" };
     if (soruIds) filtre.$or = [{ "sorular._id": { $in: soruIds } }, { "sorular.tekrarSoruId": { $in: soruIds } }];
+    if (konuIds) filtre["sorular.konuId"] = { $in: konuIds };
 
     const testler = await Test.find(filtre)
         .select(yalnizKimlikler
@@ -52,10 +53,12 @@ export const tekrarEdilebilirYanlisKimlikleriniGetir = async (kullaniciId, dersl
         .filter(kayit => kayit.durum === "yanlis")
         .map(({ dersId, soru }) => ({ dersId, konuId: soru.konuId, soruId: String(soru._id) }));
 
-export const yanlislariGetir = async (kullaniciId, { dersId, konuId, durum } = {}) => {
+export const yanlislariGetir = async (kullaniciId, { dersId, konuId, konuIds, durum } = {}) => {
     const dersler = await Ders.find({ kullaniciId, ...(dersId ? { _id: dersId } : {}) }).select("dersAdi").lean();
-    const gecmis = await soruGecmisiniGetir(kullaniciId, dersler);
+    const gecmis = await soruGecmisiniGetir(kullaniciId, dersler, undefined, false, konuIds);
+    const izinli = konuIds && new Set(konuIds);
     return gecmis.filter(kayit =>
+        (!izinli || izinli.has(kayit.soru.konuId)) &&
         (konuId === undefined || kayit.soru.konuId === konuId) && (!durum || kayit.durum === durum)
     ).map(({ dersId, dersAdi, soru, durum, ogrenciCevabi, tarih }) => ({
         soruId: String(soru._id), dersId, dersAdi, konuId: soru.konuId || "", konuBasligi: soru.konuBasligi,
@@ -65,13 +68,14 @@ export const yanlislariGetir = async (kullaniciId, { dersId, konuId, durum } = {
     }));
 };
 
-export const tekrarTestiOlustur = async (kullaniciId, dersId, soruIds, planGorevi) => {
-    const ders = await Ders.findOne({ _id: dersId, kullaniciId }).select("dersAdi").lean();
+export const tekrarTestiOlustur = async (kullaniciId, dersId, soruIds, planGorevi, anaPlan) => {
+    const ders = await Ders.findOne({ _id: dersId, kullaniciId, ...(anaPlan && { temizleniyor: { $ne: true } }) }).select("dersAdi").lean();
     if (!ders) return null;
     const gecmis = await soruGecmisiniGetir(kullaniciId, [ders], soruIds);
     const sorularaGore = new Map(gecmis.map(kayit => [String(kayit.soru._id), kayit]));
     if (soruIds.some(id => !sorularaGore.has(id))) return null;
-    if (planGorevi && soruIds.some(id => sorularaGore.get(id).soru.konuId !== planGorevi.konuId)) return null;
+    const kapsam = planGorevi && new Set(anaPlan?.altKonuIds ?? [planGorevi.konuId]);
+    if (kapsam && soruIds.some(id => !kapsam.has(sorularaGore.get(id).soru.konuId))) return null;
 
     const kaynakSurumleri = new Map();
     const sorular = soruIds.map(id => {
@@ -84,10 +88,15 @@ export const tekrarTestiOlustur = async (kullaniciId, dersId, soruIds, planGorev
     });
 
     const test = await Test.create({
+        ...(anaPlan && { _id: planGorevi._id, calismaPlaniId: anaPlan.planId }),
         kullaniciId, dersId, kapsamTuru: "tum_ders", kaynak: "tekrar", zorluk: "karisik",
         soruSayisi: sorular.length, istenenSoruSayisi: sorular.length, sorular,
         kaynakSurumleri: [...kaynakSurumleri.values()],
         ...(planGorevi ? { planGorevId: planGorevi._id } : {}),
     });
+    if (anaPlan && !await Ders.exists({ _id: dersId, kullaniciId, temizleniyor: { $ne: true } })) {
+        await Test.deleteOne({ _id: test._id, kullaniciId, dersId, calismaPlaniId: anaPlan.planId });
+        return null;
+    }
     return { testId: test._id, dersId: test.dersId };
 };

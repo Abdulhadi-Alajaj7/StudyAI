@@ -255,6 +255,7 @@ const testSchema = new mongoose.Schema(
         },
         kaynak: { type: String, enum: ["tekrar", "adaptif"], immutable: true },
         planGorevId: { type: mongoose.Schema.Types.ObjectId, immutable: true },
+        calismaPlaniId: { type: mongoose.Schema.Types.ObjectId, immutable: true },
         durum: {
             type: String,
             enum: ["hazirlandi", "devam_ediyor", "tamamlandi"],

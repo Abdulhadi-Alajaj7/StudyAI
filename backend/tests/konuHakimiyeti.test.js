@@ -8,7 +8,7 @@ import KonuHaritasi from "../models/KonuHaritasi.js";
 import Kullanici from "../models/Kullanici.js";
 import Test from "../models/Test.js";
 import dersRoutes from "../routes/dersRoutes.js";
-import { konuHakimiyetiniGetir } from "../services/konuHakimiyetService.js";
+import { hakimiyetleriGrupla, konuHakimiyetiniGetir } from "../services/konuHakimiyetService.js";
 
 const dersId = "100000000000000000000001";
 const digerDersId = "100000000000000000000002";
@@ -30,9 +30,12 @@ const testEkle = (tarih, sorular, alanlar = {}) => testler.push({
     _id: ++testId, dersId, kullaniciId, durum: "tamamlandi", tamamlanmaTarihi: new Date(tarih), sorular, ...alanlar
 });
 const analiz = async () => (await konuHakimiyetiniGetir(dersId, kullaniciId))[0];
-const beklenen = (dogruSayisi, yanlisSayisi, bosSayisi, yuzde, durum, konuId = "alt") => ({
-    konuId, soruSayisi: dogruSayisi + yanlisSayisi + bosSayisi, dogruSayisi, yanlisSayisi, bosSayisi, yuzde, durum
-});
+const beklenen = (dogruSayisi, yanlisSayisi, bosSayisi, yuzde, durum, konuId = "alt") => {
+    const soruSayisi = dogruSayisi + yanlisSayisi + bosSayisi;
+    return { konuId, soruSayisi, dogruSayisi, yanlisSayisi, bosSayisi, yuzde, durum,
+        gosterimYuzdesi: soruSayisi ? dogruSayisi * 100 / soruSayisi : null,
+        gosterimDurumu: soruSayisi === 4 ? "iyi" : durum, onDegerlendirme: soruSayisi > 0 && soruSayisi < 5 };
+};
 
 beforeEach(() => {
     haritalar = [structuredClone(harita)];
@@ -42,7 +45,7 @@ beforeEach(() => {
 
 mock.method(KonuHaritasi, "findOne", (filtre) => ({
     select(alanlar) {
-        assert.equal(alanlar, "anaKonular.altKonular.konuId");
+        assert.match(alanlar, /anaKonular\.altKonular\.konuId/);
         return { lean: async () => haritalar.find(kayit => eslesir(kayit, filtre)) };
     }
 }));
@@ -72,10 +75,38 @@ mock.method(Test, "find", ({ "sorular.konuId": konuFiltre, ...filtre }) => {
     };
 });
 
-test("test yokken ve dört soru varken yüzde verilmez", async () => {
+test("0 soru veri yok, 3–4 soru ön değerlendirme ve adaptife güvenilir yüzde verilmez", async () => {
     assert.deepEqual(await analiz(), beklenen(0, 0, 0, null, "yeterli_veri_yok"));
+    testEkle("2026-01-01", sorular(["A", "A", "B"]));
+    let sonuc = await analiz();
+    assert.equal(sonuc.yuzde, null);
+    assert.equal(sonuc.gosterimYuzdesi, 200 / 3);
+    assert.equal(sonuc.gosterimDurumu, "gelistirilmeli");
+    assert.equal(sonuc.onDegerlendirme, true);
+    testler.length = 0;
     testEkle("2026-01-01", sorular(["A", "A", "A", "A"]));
     assert.deepEqual(await analiz(), beklenen(4, 0, 0, null, "yeterli_veri_yok"));
+});
+
+test("ana konu ve ders ortalamasında gerçek sıfır kullanılır ve ara ortalamalar yuvarlanmaz", () => {
+    const anaKonular = [
+        { konuId: "bir", altKonular: ["iyi", "sifir", "yok", "on"].map(konuId => ({ konuId })) },
+        { konuId: "iki", altKonular: [{ konuId: "orta" }] },
+        { konuId: "uc", altKonular: [{ konuId: "yok" }] },
+    ];
+    const analiz = [
+        { konuId: "iyi", gosterimYuzdesi: 80 },
+        { konuId: "sifir", gosterimYuzdesi: 0 },
+        { konuId: "orta", gosterimYuzdesi: 60 },
+        { konuId: "on", gosterimYuzdesi: 200 / 3, onDegerlendirme: true },
+    ];
+    const sonuc = hakimiyetleriGrupla({ anaKonular }, analiz);
+    const ortalama = (80 + 200 / 3) / 3;
+    assert.equal(sonuc.anaKonular[0].gosterimYuzdesi, ortalama);
+    assert.equal(sonuc.anaKonular[0].onDegerlendirme, true);
+    assert.equal(sonuc.anaKonular[0].degerlendirilen, 3);
+    assert.equal(sonuc.anaKonular[2].gosterimYuzdesi, null);
+    assert.equal(sonuc.dersHakimiyeti.gosterimYuzdesi, (ortalama + 60) / 2);
 });
 
 test("beş soruda yüzde hesaplanır, boşlar toplamda ve ayrı sayılır", async () => {
@@ -164,6 +195,9 @@ test("kimlik doğrulamalı GET yalnız ders sahibinin tamamlanmış testlerini o
     assert.equal(okunanTestler, 0);
     const yanit = await oku(dersId, kullaniciId);
     assert.equal(yanit.status, 200);
-    assert.deepEqual(await yanit.json(), { altKonular: [beklenen(3, 2, 0, 60, "gelistirilmeli")] });
+    const veri = await yanit.json();
+    assert.deepEqual(veri.altKonular, [beklenen(3, 2, 0, 60, "gelistirilmeli")]);
+    assert.equal(veri.anaKonular[0].gosterimYuzdesi, 60);
+    assert.equal(veri.dersHakimiyeti.gosterimYuzdesi, 60);
     assert.equal(okunanTestler, 1);
 });

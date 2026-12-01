@@ -5,14 +5,15 @@ import KonuHaritasi from "../models/KonuHaritasi.js";
 import Materyal from "../models/Materyal.js";
 import Test from "../models/Test.js";
 import CalismaKarti from "../models/CalismaKarti.js";
-import { haritalardanKonuHakimiyetleriniGetir } from "./konuHakimiyetService.js";
+import { hakimiyetleriGrupla, haritadanKonuHakimiyetiniGetir, haritalardanKonuHakimiyetleriniGetir } from "./konuHakimiyetService.js";
 import { derslerinSinavlariniGetir } from "./sinavService.js";
 import { bekleyenTekrarSayisiniHesapla, tekrarVadesiKosulu } from "./aralikliTekrarService.js";
 import { dersKartlariGorunurMu } from "./calismaKartiService.js";
-import { adaptifTestOlustur, adaptifTestOnerisiniGetir } from "./adaptifTestService.js";
-import { TEKRAR_SORU_SINIRI, tekrarEdilebilirYanlisKimlikleriniGetir, tekrarTestiOlustur } from "./yanlislarService.js";
+import { adaptifTestOlustur, adaptifTestOnerisiniGetir, planTestDagiliminiOlustur, planTestSoruSayisi } from "./adaptifTestService.js";
+import { testOlustur } from "./testService.js";
+import { TEKRAR_SORU_SINIRI, tekrarEdilebilirYanlisKimlikleriniGetir, tekrarTestiOlustur, yanlislariGetir } from "./yanlislarService.js";
 import { kayitliDersOzetiniGetir } from "./dersOzetiService.js";
-import { enYakinSinavlariBul, oncelikliKonulariSirala, planGunu } from "../utils/calismaPlaniOnceligi.js";
+import { enYakinSinavlariBul, planAnaKonusunuSec, planDersleriniSirala, planGunu } from "../utils/calismaPlaniOnceligi.js";
 
 export class PlanHatasi extends Error {
     constructor(message, status = 422) {
@@ -29,28 +30,73 @@ const ayni = (a, b) => String(a) === String(b);
 const hedefler = gorev => (gorev.hedefIds ?? []).map(String);
 const gecerliKimlik = id => typeof id === "string" && mongoose.isObjectIdOrHexString(id);
 const yok = () => new PlanHatasi("Çalışma planı veya görev bulunamadı.", 404);
+const sonDurum = gorev => ["tamamlandi", "atlandi"].includes(gorev.durum);
+const anaPlan = plan => plan.kapsam === "ana";
+const aktifGun = plan => anaPlan(plan) ? plan.aktifDersGunu : plan.aktifGun;
+const konuSirasi = (a, b) => (a.sira ?? 0) - (b.sira ?? 0);
 
-export function planIlerlemesiniHesapla(gorevler) {
-    const gecerli = gorevler.filter(gorev => !gorev.kullanilamaz);
+export function planIlerlemesiniHesapla(gorevler, anaKapsam = false) {
+    const gecerli = anaKapsam ? gorevler : gorevler.filter(gorev => !gorev.kullanilamaz);
     const toplam = gecerli.length;
     const tamamlanan = gecerli.filter(gorev => gorev.durum === "tamamlandi").length;
-    const durum = toplam && tamamlanan === toplam ? "tamamlandi" :
+    const atlanan = gecerli.filter(gorev => gorev.durum === "atlandi").length;
+    const ilerlenen = tamamlanan + atlanan;
+    const durum = toplam && ilerlenen === toplam ? "tamamlandi" :
         gecerli.some(gorev => gorev.durum !== "bekliyor") ? "devam_ediyor" : "bekliyor";
-    return { toplam, tamamlanan, durum, yuzde: toplam ? Math.round(100 * tamamlanan / toplam) : 0 };
+    return { toplam, tamamlanan, atlanan, ilerlenen, durum, yuzde: toplam ? Math.round(100 * ilerlenen / toplam) : 0 };
 }
 
-function sun(plan, ders, bugun, kaynakVar = Boolean(ders)) {
-    return { ...plan.toObject(), ...planIlerlemesiniHesapla(plan.gorevler),
-        ders: ders && { renk: ders.renk, simge: ders.simge }, kaynakVar,
-        aktif: Boolean(plan.aktifGun && plan.gun === bugun && kaynakVar) };
+function sun(plan, ders, bugun, kaynakVar = Boolean(ders), ek = {}) {
+    const ilerleme = planIlerlemesiniHesapla(plan.gorevler, anaPlan(plan));
+    const aktif = Boolean(aktifGun(plan) && plan.gun === bugun && kaynakVar);
+    const durum = !aktif && ilerleme.durum !== "tamamlandi" ? "arsivlendi" : ilerleme.durum;
+    const veri = plan.toObject();
+    for (const gorev of veri.gorevler) {
+        delete gorev.testHazirlamaToken;
+        delete gorev.testHazirlamaBitisi;
+    }
+    return { ...veri, ...ilerleme, durum, aktif, kaynakVar,
+        ders: { renk: plan.dersRenk ?? ders?.renk, simge: plan.dersSimge ?? ders?.simge }, ...ek };
+}
+
+function uygunAnaKonular(harita, materyaller) {
+    const surumler = new Map(materyaller.map(materyal => [String(materyal._id), String(materyal.aktifIslemeId)]));
+    const atamalar = new Map();
+    if (harita?.parcaAtamaSurumu === 1) {
+        for (const atama of harita.parcaKonuAtamalari ?? []) {
+            const id = String(atama.materyalId);
+            if (surumler.get(id) !== String(atama.islemeId)) continue;
+            for (const konuId of atama.konuIds ?? []) {
+                if (!atamalar.has(konuId)) atamalar.set(konuId, new Set());
+                atamalar.get(konuId).add(id);
+            }
+        }
+    }
+    const kimlikli = ({ konuId }) => typeof konuId === "string" && konuId.length > 0 &&
+        konuId.length <= 200 && konuId === konuId.trim();
+    return (harita?.anaKonular ?? []).filter(kimlikli).map(ana => ({
+        ...ana, altKonular: (ana.altKonular ?? []).filter(alt => kimlikli(alt) &&
+            alt.kaynakMateryalIds?.some(kaynak => {
+                const id = String(kaynak);
+                return surumler.has(id) && (harita.parcaAtamaSurumu !== 1 || atamalar.get(alt.konuId)?.has(id));
+            })).sort(konuSirasi),
+    })).filter(ana => ana.altKonular.length).sort(konuSirasi);
 }
 
 async function kaynagiGetir(plan) {
     const { kullaniciId, dersId } = plan;
     const [ders, harita] = await Promise.all([
         Ders.findOne({ ...dersFiltresi(kullaniciId), _id: dersId }).lean(),
-        KonuHaritasi.findOne({ kullaniciId, dersId, durum: "hazir" }).select("durum parcaAtamaSurumu anaKonular.altKonular").lean(),
+        KonuHaritasi.findOne({ kullaniciId, dersId, durum: "hazir" }).select("durum parcaAtamaSurumu parcaKonuAtamalari anaKonular").lean(),
     ]);
+    if (anaPlan(plan)) {
+        const ana = harita?.anaKonular.find(ana => ana.konuId === plan.konuId);
+        const materyaller = ders && ana ? await Materyal.find({
+            kullaniciId, dersId, durum: "hazir", aktifIslemeId: { $ne: null },
+        }).select("_id aktifIslemeId").lean() : [];
+        const konu = uygunAnaKonular(harita, materyaller).find(ana => ana.konuId === plan.konuId);
+        return { ders, harita, konu, ana };
+    }
     const konu = altKonular(harita).find(konu => konu.konuId === plan.konuId);
     const hazir = ders && konu?.kaynakMateryalIds?.length && await Materyal.exists({
         _id: { $in: konu.kaynakMateryalIds }, kullaniciId, dersId, durum: "hazir", aktifIslemeId: { $ne: null },
@@ -65,7 +111,18 @@ function gorevTamamla(gorev, tarih, kayitId) {
 }
 
 function aktifligiGuncelle(plan) {
-    if (plan.gorevler.every(gorev => gorev.kullanilamaz || gorev.durum === "tamamlandi")) plan.aktifGun = undefined;
+    if (!plan.gorevler.every(gorev => gorev.kullanilamaz || sonDurum(gorev))) return;
+    if (anaPlan(plan)) plan.aktifDersGunu = undefined;
+    else plan.aktifGun = undefined;
+}
+
+function sonrakiAdimiBaslat(plan, simdi) {
+    const sonraki = plan.gorevler.find(gorev => !sonDurum(gorev));
+    if (sonraki?.durum === "bekliyor") {
+        sonraki.durum = "devam_ediyor";
+        sonraki.baslamaTarihi = simdi;
+    }
+    aktifligiGuncelle(plan);
 }
 
 function testGoreveUyuyor(test, gorev) {
@@ -76,7 +133,35 @@ function testGoreveUyuyor(test, gorev) {
 }
 
 async function kayitlariEsitle(plan, kaynak, simdi) {
-    if (!plan.aktifGun) return;
+    if (!aktifGun(plan)) return;
+    if (anaPlan(plan)) {
+        if (!kaynak.konu) {
+            plan.aktifDersGunu = undefined;
+            return;
+        }
+        const gorev = plan.gorevler.find(gorev => gorev.durum === "devam_ediyor" && testTurleri.has(gorev.tur));
+        if (!gorev) return;
+        const test = await Test.findOne({
+            _id: gorev._id, planGorevId: gorev._id, calismaPlaniId: plan._id,
+            kullaniciId: plan.kullaniciId, dersId: plan.dersId, durum: "tamamlandi",
+        }).select("kaynak konuId tamamlanmaTarihi sorular.konuId sorular.tekrarSoruId").lean();
+        if (!test?.tamamlanmaTarihi || test.tamamlanmaTarihi < gorev.baslamaTarihi) return;
+        const altIds = new Set(kaynak.ana.altKonular.map(alt => alt.konuId));
+        if (!test.sorular.every(soru => altIds.has(soru.konuId))) return;
+        if (gorev.tur === "yanlis") {
+            const ids = new Set(hedefler(gorev));
+            if (test.kaynak !== "tekrar" || test.sorular.length !== ids.size ||
+                !test.sorular.every(soru => ids.delete(String(soru.tekrarSoruId)))) return;
+        } else {
+            if (test.kaynak !== "adaptif" || test.konuId !== plan.konuId || test.sorular.length !== planTestSoruSayisi) return;
+            const hakimiyet = await planHakimiyetiniGetir(plan, kaynak);
+            plan.bitisHakimiyeti = hakimiyet.gosterimYuzdesi;
+            plan.bitisHakimiyetOnDegerlendirme = hakimiyet.onDegerlendirme;
+        }
+        gorevTamamla(gorev, test.tamamlanmaTarihi, test._id);
+        sonrakiAdimiBaslat(plan, test.tamamlanmaTarihi);
+        return;
+    }
     if (!kaynak.ders || !kaynak.konu) {
         for (const gorev of plan.gorevler) if (gorev.durum !== "tamamlandi") gorev.kullanilamaz = true;
         aktifligiGuncelle(plan);
@@ -142,7 +227,7 @@ async function planlaCalis(kullaniciId, planId, isle = () => {}, simdi = new Dat
     throw new PlanHatasi("Çalışma planı güncellendi. Lütfen tekrar dene.", 409);
 }
 
-const aktifMi = (plan, kaynak, simdi) => Boolean(plan.aktifGun && kaynak.ders && kaynak.konu && plan.gun === planGunu(simdi));
+const aktifMi = (plan, kaynak, simdi) => Boolean(aktifGun(plan) && kaynak.ders && kaynak.konu && plan.gun === planGunu(simdi));
 
 const hedefAnahtari = ({ dersId, konuId }) => `${dersId}:${konuId}`;
 const testTuru = hakimiyet => hakimiyet === null ? "tanilayici" : "adaptif";
@@ -195,92 +280,147 @@ function uygunGorevleriGetir(hedef, kaynaklar, tamamlananlar) {
     ].filter(Boolean).map(gorev => ({ ...gorev, dersId, konuId }));
 }
 
-async function adayKaynaklariGetir(kullaniciId, bugun) {
-    const dersler = await Ders.find(dersFiltresi(kullaniciId)).lean();
-    const dersIds = dersler.map(ders => ders._id);
-    const [haritalar, materyaller, sinavlar] = await Promise.all([
-        KonuHaritasi.find({ kullaniciId, dersId: { $in: dersIds }, durum: "hazir" })
-            .select("dersId durum parcaAtamaSurumu anaKonular.altKonular").lean(),
-        Materyal.find({ kullaniciId, dersId: { $in: dersIds }, durum: "hazir", aktifIslemeId: { $ne: null } })
-            .select("dersId _id").lean(),
-        derslerinSinavlariniGetir(kullaniciId, dersIds, bugun),
+async function adayKaynaklariGetir(kullaniciId, dersIds) {
+    const dersler = await Ders.find({
+        ...dersFiltresi(kullaniciId), ...(dersIds && { _id: { $in: dersIds } }),
+    }).select("dersAdi renk simge").sort({ createdAt: 1, _id: 1 }).lean();
+    const mevcutIds = dersler.map(ders => ders._id);
+    if (!mevcutIds.length) return { dersler, haritalar: [], uygunHaritalar: [] };
+    const filtre = { kullaniciId, dersId: { $in: mevcutIds }, durum: "hazir" };
+    const [haritalar, materyaller] = await Promise.all([
+        KonuHaritasi.find(filtre).select("dersId anaKonular parcaAtamaSurumu parcaKonuAtamalari").lean(),
+        Materyal.find({ ...filtre, aktifIslemeId: { $ne: null } }).select("dersId aktifIslemeId").lean(),
     ]);
-    const hazirlar = new Map();
+    const dersMateryalleri = new Map();
     for (const materyal of materyaller) {
-        const dersId = String(materyal.dersId);
-        if (!hazirlar.has(dersId)) hazirlar.set(dersId, new Set());
-        hazirlar.get(dersId).add(String(materyal._id));
+        const id = String(materyal.dersId);
+        if (!dersMateryalleri.has(id)) dersMateryalleri.set(id, []);
+        dersMateryalleri.get(id).push(materyal);
     }
-    const uygunHaritalar = haritalar.map(harita => {
-        const hazir = hazirlar.get(String(harita.dersId));
-        const altlar = altKonular(harita).filter(konu => konu.konuId && konu.kaynakMateryalIds?.some(id => hazir?.has(String(id))));
-        return { ...harita, anaKonular: [{ altKonular: altlar }] };
-    }).filter(harita => harita.anaKonular[0].altKonular.length);
-    return { dersler, sinavlar, uygunHaritalar };
+    const uygunHaritalar = haritalar.map(harita => ({
+        ...harita, anaKonular: uygunAnaKonular(harita, dersMateryalleri.get(String(harita.dersId)) ?? []),
+    })).filter(harita => harita.anaKonular.length);
+    return { dersler, haritalar, uygunHaritalar };
 }
 
-export async function planOlustur(kullaniciId, simdi = new Date()) {
+export async function planDersleriniGetir(kullaniciId, simdi = new Date()) {
+    const bugun = planGunu(simdi);
+    const { dersler, haritalar, uygunHaritalar } = await adayKaynaklariGetir(kullaniciId);
+    const uygunIds = new Set(uygunHaritalar.map(harita => String(harita.dersId)));
+    const kapsam = haritalar.filter(harita => uygunIds.has(String(harita.dersId)));
+    const [analiz, sinavlar] = await Promise.all([
+        haritalardanKonuHakimiyetleriniGetir(kullaniciId, kapsam),
+        derslerinSinavlariniGetir(kullaniciId, kapsam.map(harita => harita.dersId), bugun),
+    ]);
+    const sinavMap = enYakinSinavlariBul(sinavlar, bugun);
+    const dersHakimiyetleri = new Map(kapsam.map(harita => {
+        const id = String(harita.dersId);
+        return [id, hakimiyetleriGrupla(harita, analiz.get(id)).dersHakimiyeti];
+    }));
+    return planDersleriniSirala(dersler.filter(ders => uygunIds.has(String(ders._id))).map(ders => ({
+        ...ders, sinav: sinavMap.get(String(ders._id)) ?? null, hakimiyet: dersHakimiyetleri.get(String(ders._id)),
+    })));
+}
+
+export async function planOlustur(kullaniciId, dersId, simdi = new Date()) {
+    if (!gecerliKimlik(dersId)) throw new PlanHatasi("Çalışmak istediğin dersi seç.", 400);
     const bugun = planGunu(simdi);
     await GunlukPlan.init();
-    const mevcut = await GunlukPlan.findOne({ kullaniciId, aktifGun: bugun });
+    const filtre = { kullaniciId, dersId, aktifDersGunu: bugun };
+    const mevcut = await GunlukPlan.findOne(filtre).select("_id").lean();
     if (mevcut) {
         const guncel = await planGetir(kullaniciId, String(mevcut._id), simdi);
         if (guncel.aktif) return { plan: guncel, yeni: false };
     }
-    const { dersler, sinavlar, uygunHaritalar } = await adayKaynaklariGetir(kullaniciId, bugun);
-    if (!uygunHaritalar.length) throw new PlanHatasi("Plan oluşturmak için hazır bir ders ve kaynaklı alt konu gerekiyor.");
-    const [hakimiyetler, gecmis] = await Promise.all([
-        haritalardanKonuHakimiyetleriniGetir(kullaniciId, uygunHaritalar),
-        GunlukPlan.find({ kullaniciId, gun: bugun }).select("dersId konuId gorevler").lean(),
+    const { dersler: [ders], haritalar: [tamHarita], uygunHaritalar: [harita] } = await adayKaynaklariGetir(kullaniciId, [dersId]);
+    if (!ders) throw new PlanHatasi("Plan oluşturulabilecek ders bulunamadı.", 404);
+    if (!harita) throw new PlanHatasi("Bu derste çalışma planı için kaynaklı bir ana konu bulunamadı.");
+    const [altlar, sinavlar] = await Promise.all([
+        haritadanKonuHakimiyetiniGetir({ kullaniciId, dersId }, tamHarita),
+        derslerinSinavlariniGetir(kullaniciId, [ders._id], bugun),
     ]);
-    const tamamlananlar = tamamlananlariGrupla(gecmis);
-    const adaylar = oncelikliKonulariSirala(uygunHaritalar, hakimiyetler, enYakinSinavlariBul(sinavlar, bugun));
-    const ilkKesinAday = adaylar.findIndex(aday => {
-        const onceki = tamamlananlar.get(hedefAnahtari(aday)) ?? [];
-        return !onceki.some(gorev => gorev.tur === "ozet") || !onceki.some(gorev => gorev.tur === testTuru(aday.hakimiyet));
-    });
-    const incelenecek = ilkKesinAday < 0 ? adaylar : adaylar.slice(0, ilkKesinAday + 1);
-    const haritaMap = new Map(uygunHaritalar.map(harita => [String(harita.dersId), harita]));
-    const kaynaklar = await gorevKaynaklariniGetir(kullaniciId, incelenecek, dersler, haritaMap, simdi);
-    for (const hedef of incelenecek) {
-        const ders = dersler.find(kayit => ayni(kayit._id, hedef.dersId));
-        const gorevler = uygunGorevleriGetir(hedef, kaynaklar, tamamlananlar);
-        if (!gorevler.length) continue;
-        try {
-            const plan = await GunlukPlan.create({
-                kullaniciId, gun: bugun, aktifGun: bugun, dersId: ders._id, dersAdi: ders.dersAdi,
-                konuId: hedef.konuId, konuAdi: hedef.konuAdi, gerekce: hedef.gerekce, oncelik: hedef.oncelik,
-                hakimiyet: hedef.hakimiyet, sinavTarihi: hedef.sinav?.tarih, gorevler,
-            });
-            return { plan: sun(plan, ders, bugun), yeni: true };
-        } catch (hata) {
-            if (hata.code !== 11000) throw hata;
-            const aktif = await GunlukPlan.findOne({ kullaniciId, aktifGun: bugun });
-            if (aktif) return { plan: await planGetir(kullaniciId, String(aktif._id), simdi), yeni: false };
-            throw new PlanHatasi("Çalışma planı değişti. Lütfen tekrar dene.", 409);
-        }
+    const kapsamAnalizi = hakimiyetleriGrupla(harita, altlar).anaKonular;
+    const hakimiyetler = new Map(hakimiyetleriGrupla(tamHarita, altlar).anaKonular.map(ana => [ana.konuId, ana]));
+    const verisiz = kapsamAnalizi.find(ana => ana.gosterimYuzdesi === null);
+    const secim = verisiz ? hakimiyetler.get(verisiz.konuId)
+        : planAnaKonusunuSec(kapsamAnalizi.map(ana => hakimiyetler.get(ana.konuId)));
+    const hedef = harita.anaKonular.find(ana => ana.konuId === secim.konuId);
+    const sinav = enYakinSinavlariBul(sinavlar, bugun).get(dersId);
+    const gorevler = ["ozet", "kart", "yanlis", "adaptif"].map((tur, i) => ({
+        tur, dersId, konuId: hedef.konuId, ...(i === 0 && { durum: "devam_ediyor", baslamaTarihi: simdi }),
+    }));
+    try {
+        const plan = await GunlukPlan.create({
+            ...filtre, gun: bugun, kapsam: "ana", dersAdi: ders.dersAdi, dersRenk: ders.renk, dersSimge: ders.simge,
+            konuId: hedef.konuId, konuAdi: hedef.baslik,
+            gerekce: !verisiz ? "Bu konu, dersindeki çalışma planına uygun konular içinde en düşük hâkimiyet oranına sahip olduğu için önerildi."
+                : secim.gosterimYuzdesi === null ? "Bu konuya ait henüz performans verin bulunmadığı için önerildi."
+                    : "Bu konunun çalışılabilir alt konularında henüz performans verin bulunmadığı için önerildi.",
+            hakimiyet: secim.gosterimYuzdesi, hakimiyetOnDegerlendirme: secim.onDegerlendirme, sinavTarihi: sinav?.tarih,
+            gorevler,
+        });
+        return { plan: sun(plan, ders, bugun), yeni: true };
+    } catch (hata) {
+        if (hata.code !== 11000) throw hata;
+        const aktif = await GunlukPlan.findOne(filtre).select("_id").lean();
+        if (aktif) return { plan: await planGetir(kullaniciId, String(aktif._id), simdi), yeni: false };
+        throw new PlanHatasi("Çalışma planı değişti. Lütfen tekrar dene.", 409);
     }
-    throw new PlanHatasi("Bugün yeni bir görev önerilebilecek konu bulunamadı.");
+}
+
+async function planHakimiyetiniGetir(plan, kaynak) {
+    const harita = { anaKonular: [kaynak.ana] };
+    const altlar = await haritadanKonuHakimiyetiniGetir({ kullaniciId: plan.kullaniciId, dersId: plan.dersId }, harita);
+    return hakimiyetleriGrupla(harita, altlar).anaKonular[0];
+}
+
+async function planDetayiniSun(plan, kaynak, simdi) {
+    const bugun = planGunu(simdi);
+    const gecerli = Boolean(kaynak.ders && kaynak.konu);
+    if (!anaPlan(plan) || !gecerli) return sun(plan, kaynak.ders, bugun, gecerli);
+    const guncel = aktifMi(plan, kaynak, simdi);
+    const [guncelHakimiyet, sinavlar, devamEdenTest] = await Promise.all([
+        guncel ? planHakimiyetiniGetir(plan, kaynak) : null,
+        guncel ? derslerinSinavlariniGetir(plan.kullaniciId, [plan.dersId], bugun) : [],
+        guncel ? devamEdenTestiBul(plan, plan.gorevler.find(gorev => gorev.durum === "devam_ediyor")) : null,
+    ]);
+    return sun(plan, kaynak.ders, bugun, gecerli, {
+        guncelHakimiyet, sinav: enYakinSinavlariBul(sinavlar, bugun).get(String(plan.dersId)) ?? null,
+        altKonular: [...kaynak.ana.altKonular].sort(konuSirasi).map(({ konuId, baslik }) => ({ konuId, baslik })),
+        devamEdenTestId: devamEdenTest?._id,
+    });
 }
 
 export async function planGetir(kullaniciId, planId, simdi = new Date()) {
     const { plan, kaynak } = await planlaCalis(kullaniciId, planId, undefined, simdi);
-    return sun(plan, kaynak.ders, planGunu(simdi), Boolean(kaynak.ders && kaynak.konu));
+    return planDetayiniSun(plan, kaynak, simdi);
 }
 
 export async function planlariListele(kullaniciId) {
     const bugun = planGunu();
     const planlar = await GunlukPlan.find({ kullaniciId }).sort({ gun: -1, _id: -1 });
     if (!planlar.length) return [];
-    const dersler = await Ders.find({ ...dersFiltresi(kullaniciId), _id: { $in: planlar.map(plan => plan.dersId) } }).select("renk simge").lean();
+    const dersIds = [...new Set(planlar.map(plan => String(plan.dersId)))];
+    const acikIds = [...new Set(planlar.filter(plan => aktifGun(plan) === bugun).map(plan => String(plan.dersId)))];
+    const [dersler, { uygunHaritalar }] = await Promise.all([
+        Ders.find({ ...dersFiltresi(kullaniciId), _id: { $in: dersIds } }).select("renk simge").lean(),
+        adayKaynaklariGetir(kullaniciId, acikIds),
+    ]);
     const dersMap = new Map(dersler.map(ders => [String(ders._id), ders]));
-    const aktif = planlar.find(plan => plan.aktifGun === bugun);
-    const guncel = aktif && await planGetir(kullaniciId, String(aktif._id));
-    return planlar.map(plan => guncel && ayni(guncel._id, plan._id) ? guncel : sun(plan, dersMap.get(String(plan.dersId)), bugun));
+    const haritaMap = new Map(uygunHaritalar.map(harita => [String(harita.dersId), harita]));
+    return planlar.map(plan => {
+        const ders = dersMap.get(String(plan.dersId));
+        const harita = haritaMap.get(String(plan.dersId));
+        const konuVar = aktifGun(plan) !== bugun || (anaPlan(plan)
+            ? harita?.anaKonular.some(ana => ana.konuId === plan.konuId)
+            : altKonular(harita).some(alt => alt.konuId === plan.konuId));
+        return sun(plan, ders, bugun, Boolean(ders && konuVar));
+    });
 }
 
 export async function planYenile(kullaniciId, planId) {
     const { plan, kaynak } = await planlaCalis(kullaniciId, planId, async (plan, kaynak, simdi) => {
+        if (anaPlan(plan)) throw new PlanHatasi("Çalışma planının hedefi oluşturulduktan sonra değiştirilemez.", 409);
         if (!aktifMi(plan, kaynak, simdi)) throw new PlanHatasi("Yalnızca bugünün aktif planı yenilenebilir.", 409);
         const { ders, harita } = kaynak;
         const [analiz, gecmis] = await Promise.all([
@@ -311,15 +451,46 @@ async function gorevleCalis(kullaniciId, planId, gorevId, isle) {
 
 export async function gorevBaslat(kullaniciId, planId, gorevId) {
     const { plan, kaynak } = await gorevleCalis(kullaniciId, planId, gorevId, ({ plan, kaynak, simdi, gorev }) => {
-        if (!aktifMi(plan, kaynak, simdi) || gorev.kullanilamaz || gorev.durum === "tamamlandi") throw new PlanHatasi("Bu görev artık başlatılamıyor.", 409);
+        if (!aktifMi(plan, kaynak, simdi) || gorev.kullanilamaz || sonDurum(gorev)) throw new PlanHatasi("Bu görev artık başlatılamıyor.", 409);
+        if (anaPlan(plan) && gorev.durum !== "devam_ediyor") throw new PlanHatasi("Önce bir önceki adımı bitirmelisin.", 409);
         gorev.durum = "devam_ediyor";
         gorev.baslamaTarihi ??= simdi;
     });
     return sun(plan, kaynak.ders, planGunu());
 }
 
-export async function gorevTamamlanmasiniKontrolEt(kullaniciId, planId, gorevId, manuel) {
+export async function gorevTamamlanmasiniKontrolEt(kullaniciId, planId, gorevId, manuel, atla = false) {
     const { plan, kaynak } = await gorevleCalis(kullaniciId, planId, gorevId, async ({ plan, kaynak, simdi, gorev }) => {
+        if (anaPlan(plan)) {
+            if ((!manuel && !atla) || sonDurum(gorev)) return;
+            if (!aktifMi(plan, kaynak, simdi) || gorev.durum !== "devam_ediyor") throw new PlanHatasi("Bu adım şu anda kullanılamıyor.", 409);
+            if (atla) {
+                if (gorev.tur !== "kart" && (gorev.tur !== "yanlis" || gorev.testHazirlamaBitisi > simdi ||
+                    await devamEdenTestiBul(plan, gorev) || (await planYanlislariniGetir(plan, kaynak)).length)) {
+                    throw new PlanHatasi("Bu adım şu anda atlanamaz.", 409);
+                }
+                gorev.durum = "atlandi";
+                gorev.atlanmaTarihi = simdi;
+            } else if (gorev.tur === "kart") {
+                const kartlar = await CalismaKarti.find({
+                    kullaniciId, dersId: plan.dersId,
+                    konuId: { $in: [plan.konuId, ...kaynak.ana.altKonular.map(alt => alt.konuId)] },
+                    sonDegerlendirmeTarihi: { $gte: gorev.baslamaTarihi },
+                }).select("_id sonDegerlendirmeTarihi").lean();
+                if (!kartlar.length) throw new PlanHatasi("Bu adımı tamamlamak için en az bir kartı Zor, Orta veya Kolay olarak değerlendir.", 409);
+                gorev.degerlendirilenIds = [...new Set(kartlar.map(kart => String(kart._id)))];
+                gorevTamamla(gorev, simdi);
+            } else if (gorev.tur === "ozet") {
+                const ozet = await kayitliDersOzetiniGetir({
+                    kullaniciId, dersId: plan.dersId, konuId: plan.konuId, tur: "konu", uzunluk: "orta",
+                });
+                gorevTamamla(gorev, simdi, ozet._id);
+            } else {
+                throw new PlanHatasi("Bu adım test sonucu kaydedildiğinde tamamlanır.", 409);
+            }
+            sonrakiAdimiBaslat(plan, simdi);
+            return;
+        }
         if (!manuel || gorev.durum === "tamamlandi") return;
         if (!aktifMi(plan, kaynak, simdi) || gorev.tur !== "ozet" || gorev.durum !== "devam_ediyor") {
             throw new PlanHatasi("Bu görev manuel olarak tamamlanamaz.", 409);
@@ -328,7 +499,29 @@ export async function gorevTamamlanmasiniKontrolEt(kullaniciId, planId, gorevId,
         gorevTamamla(gorev, simdi, ozet._id);
         aktifligiGuncelle(plan);
     });
-    return sun(plan, kaynak.ders, planGunu(), Boolean(kaynak.ders && kaynak.konu));
+    const simdi = new Date();
+    return anaPlan(plan) && (manuel || atla) ? planDetayiniSun(plan, kaynak, simdi)
+        : sun(plan, kaynak.ders, planGunu(simdi), Boolean(kaynak.ders && kaynak.konu));
+}
+
+const planYanlislariniGetir = (plan, kaynak) => yanlislariGetir(plan.kullaniciId, {
+    dersId: plan.dersId, konuIds: kaynak.ana.altKonular.map(alt => alt.konuId), durum: "yanlis",
+});
+
+function devamEdenTestiBul(plan, gorev) {
+    if (!gorev || !testTurleri.has(gorev.tur)) return null;
+    return Test.findOne({
+        ...(anaPlan(plan) && { _id: gorev._id, calismaPlaniId: plan._id }), kullaniciId: plan.kullaniciId, dersId: plan.dersId,
+        planGorevId: gorev._id, durum: { $in: ["hazirlandi", "devam_ediyor"] },
+    }).select("_id").lean();
+}
+
+export async function gorevYanlislariniGetir(kullaniciId, planId, gorevId) {
+    const { sonuc } = await gorevleCalis(kullaniciId, planId, gorevId, async ({ plan, kaynak, gorev, simdi }) => {
+        if (!anaPlan(plan) || gorev.tur !== "yanlis" || gorev.durum !== "devam_ediyor" || !aktifMi(plan, kaynak, simdi)) throw yok();
+        return planYanlislariniGetir(plan, kaynak);
+    });
+    return sonuc;
 }
 
 async function testGoreviniGetir(kullaniciId, planId, gorevId) {
@@ -336,26 +529,92 @@ async function testGoreviniGetir(kullaniciId, planId, gorevId) {
         if (!aktifMi(plan, kaynak, simdi) || gorev.kullanilamaz || gorev.durum !== "devam_ediyor" || !testTurleri.has(gorev.tur)) {
             throw new PlanHatasi("Bu test görevi artık kullanılabilir değil.", 409);
         }
-        return { dersId: plan.dersId, konuId: plan.konuId, gorev };
+        return { dersId: plan.dersId, konuId: plan.konuId, gorev, plan, kaynak };
     });
     return sonuc;
 }
 
 export async function planTestOnerisi(kullaniciId, planId, gorevId) {
-    const { dersId, konuId, gorev } = await testGoreviniGetir(kullaniciId, planId, gorevId);
+    const { dersId, konuId, gorev, plan } = await testGoreviniGetir(kullaniciId, planId, gorevId);
     if (gorev.tur === "yanlis") throw yok();
+    if (anaPlan(plan)) return { dersId, oneri: { konuId, konuBasligi: plan.konuAdi, soruSayisi: planTestSoruSayisi } };
     return { dersId, oneri: await adaptifTestOnerisiniGetir({ kullaniciId, dersId, konuId }) };
 }
 
 export async function testSonucunuPlanaYansit(kullaniciId, test) {
-    const plan = await GunlukPlan.findOne({ kullaniciId, dersId: test.dersId, "gorevler._id": test.planGorevId }).select("_id").lean();
+    const plan = await GunlukPlan.findOne({ kullaniciId, dersId: test.dersId, "gorevler._id": test.planGorevId,
+        ...(test.calismaPlaniId && { _id: test.calismaPlaniId }) }).select("_id").lean();
     if (plan) await gorevTamamlanmasiniKontrolEt(kullaniciId, String(plan._id), String(test.planGorevId), false);
 }
 
-export async function planTestBaslat(kullaniciId, planId, gorevId) {
-    const { dersId, konuId, gorev } = await testGoreviniGetir(kullaniciId, planId, gorevId);
-    const mevcut = await Test.findOne({ kullaniciId, dersId, planGorevId: gorev._id, durum: { $in: ["hazirlandi", "devam_ediyor"] } }).select("_id").lean();
+const testIstekleri = new Map();
+
+export async function planTestBaslat(kullaniciId, planId, gorevId, soruIds) {
+    const anahtar = `${kullaniciId}:${planId}:${gorevId}`;
+    if (testIstekleri.has(anahtar)) return testIstekleri.get(anahtar);
+    const istek = planTestiniHazirla(kullaniciId, planId, gorevId, soruIds);
+    testIstekleri.set(anahtar, istek);
+    try {
+        return await istek;
+    } finally {
+        testIstekleri.delete(anahtar);
+    }
+}
+
+async function planTestiniHazirla(kullaniciId, planId, gorevId, soruIds) {
+    const { dersId, konuId, gorev, plan, kaynak } = await testGoreviniGetir(kullaniciId, planId, gorevId);
+    const mevcut = await devamEdenTestiBul(plan, gorev);
     if (mevcut) return { dersId, testId: mevcut._id };
+    if (anaPlan(plan)) {
+        if (gorev.tur === "yanlis" && (!Array.isArray(soruIds) || !soruIds.length || soruIds.length > TEKRAR_SORU_SINIRI ||
+            new Set(soruIds).size !== soruIds.length || !soruIds.every(gecerliKimlik))) {
+            throw new PlanHatasi("Tekrar etmek için 1–20 soru seç.", 400);
+        }
+        const token = new mongoose.Types.ObjectId();
+        const { sonuc: eldekiTest } = await gorevleCalis(kullaniciId, planId, gorevId, async ({ plan, kaynak, gorev, simdi }) => {
+            if (!aktifMi(plan, kaynak, simdi) || gorev.durum !== "devam_ediyor") throw yok();
+            const test = await devamEdenTestiBul(plan, gorev);
+            if (test) return test;
+            if (gorev.testHazirlamaBitisi > simdi) throw new PlanHatasi("Bu adımın testi hazırlanıyor. Biraz sonra tekrar dene.", 409);
+            if (gorev.tur === "yanlis") {
+                const izinli = new Set((await planYanlislariniGetir(plan, kaynak)).map(soru => soru.soruId));
+                if (!soruIds.every(id => izinli.has(id))) throw new PlanHatasi("Soru listesi değişti. Güncel soruları tekrar seç.", 409);
+                gorev.hedefIds = soruIds;
+            }
+            gorev.testHazirlamaToken = token;
+            gorev.testHazirlamaBitisi = new Date(simdi.getTime() + 180_000);
+        });
+        if (eldekiTest) return { dersId, testId: eldekiTest._id };
+        try {
+            if (gorev.tur === "yanlis") {
+                const test = await tekrarTestiOlustur(kullaniciId, dersId, soruIds, gorev, {
+                    planId: plan._id, altKonuIds: kaynak.ana.altKonular.map(alt => alt.konuId),
+                });
+                if (!test) throw new PlanHatasi("Bu göreve ait sorular artık kullanılamıyor.", 409);
+                return test;
+            }
+            const analiz = await haritadanKonuHakimiyetiniGetir({ kullaniciId, dersId }, { anaKonular: [kaynak.konu] });
+            const test = await testOlustur({
+                kullaniciId, dersId, konuId, kapsamTuru: "konu", kaynak: "adaptif",
+                planGorevId: gorev._id, calismaPlaniId: plan._id, soruSayisi: planTestSoruSayisi,
+                planDagiliminiGetir: uygunlar => planTestDagiliminiOlustur(uygunlar, analiz),
+            });
+            return { dersId, testId: test._id };
+        } catch (hata) {
+            if (hata.code === 11000) {
+                const mevcut = await devamEdenTestiBul(plan, gorev);
+                if (mevcut) return { dersId, testId: mevcut._id };
+            }
+            throw hata;
+        } finally {
+            await GunlukPlan.updateOne({
+                _id: planId, kullaniciId, gorevler: { $elemMatch: { _id: gorevId, testHazirlamaToken: token } },
+            }, {
+                $unset: { "gorevler.$.testHazirlamaToken": "", "gorevler.$.testHazirlamaBitisi": "" },
+                $inc: { __v: 1 },
+            }).catch(() => {});
+        }
+    }
     if (gorev.tur === "yanlis") {
         const test = await tekrarTestiOlustur(kullaniciId, dersId, hedefler(gorev), gorev);
         if (!test) throw new PlanHatasi("Bu göreve ait sorular artık kullanılamıyor.", 409);

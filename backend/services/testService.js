@@ -216,6 +216,7 @@ const hedefiDogrula = async ({
     materyalId,
     konuId,
     kaynak,
+    planDagiliminiGetir,
 }, deps) => {
     const harita = await konuHaritasiniGetir({ kullaniciId, dersId }, deps);
     if (kapsamTuru === "materyal") {
@@ -248,7 +249,7 @@ const hedefiDogrula = async ({
             );
         }
         const konu = konulariDuzlestir(harita).find((aday) => aday.konuId === konuId);
-        if (!konu || (kaynak === "adaptif" && konu.konuTuru !== "alt")) {
+        if (!konu || (kaynak === "adaptif" && konu.konuTuru !== (planDagiliminiGetir ? "ana" : "alt"))) {
             throw new TestSistemiHatasi(
                 "Seçilen konu bu dersin güncel konu haritasında bulunamadı.",
                 { status: 404, kod: "KONU_BULUNAMADI" }
@@ -335,11 +336,12 @@ const kaynaklariHazirla = async ({
     kapsamTuru,
     hedef,
     soruSayisi,
+    planDagiliminiGetir,
 }, deps) => {
     const altKonular = kapsamTuru === "konu"
         ? secilenAnaKonununAltKonulari(hedef)
         : [];
-    if (altKonular.length > soruSayisi) {
+    if (!planDagiliminiGetir && altKonular.length > soruSayisi) {
         throw new TestSistemiHatasi(
             `Seçilen ana konuda ${altKonular.length} alt konu var. Her alt konu için en az bir soru gerektiğinden en az ${altKonular.length} soruluk test seçin.`,
             { status: 422, kod: "ALT_KONU_SORU_SAYISI_YETERSIZ" }
@@ -363,10 +365,27 @@ const kaynaklariHazirla = async ({
     deps.aktifHaritaAtamalari = hedef.harita || null;
     const yeniAtamalar = hedef.harita?.parcaAtamaSurumu === 1 &&
         Array.isArray(hedef.harita.parcaKonuAtamalari);
-    const konular = kapsamTuru === "konu"
+    let konular = kapsamTuru === "konu"
         ? (altKonular.length ? altKonular : [hedef.konu])
         : (kapsamTuru === "tum_ders" && hedef.harita
             ? dagitimKonulariniGetir(hedef.harita) : []);
+
+    const planParcalari = new Map();
+    let kesinKonuDagilimi;
+    if (planDagiliminiGetir) {
+        const altlar = hedef.harita.anaKonular.find(ana => ana.konuId === hedef.konu.konuId)?.altKonular ?? [];
+        for (const konu of altlar) {
+            if (typeof konu.konuId !== "string" || !konu.konuId.trim() || !konu.kaynakMateryalIds?.length) continue;
+            const parcalar = konuIcinParcalariSec({ konu, materyaller, tumParcalar }, deps)
+                .filter(parca => String(parca.icerik || "").trim());
+            if (parcalar.length) planParcalari.set(konu.konuId, parcalar);
+        }
+        const uygunlar = altlar.filter(konu => planParcalari.has(konu.konuId)).sort((a, b) => (a.sira ?? 0) - (b.sira ?? 0));
+        if (!uygunlar.length) throw uygunIcerikBulunamadiHatasi();
+        kesinKonuDagilimi = planDagiliminiGetir(uygunlar);
+        const izinliIds = new Set(kesinKonuDagilimi.map(konu => konu.konuId));
+        konular = konular.filter(konu => izinliIds.has(konu.konuId));
+    }
 
     // Her konuya bir soru isteniyorsa, soru sayısı konu sayısından az olamaz.
     if (konular.length > soruSayisi) {
@@ -379,18 +398,18 @@ const kaynaklariHazirla = async ({
     // kalan soruları içeriğe göre dağıtsın. Bu kural kayıt öncesinde de doğrulanır.
     const esitAdet = konular.length && soruSayisi % konular.length === 0
         ? soruSayisi / konular.length : null;
-    const konuDagilimi = konular.map((konu) => ({
+    const konuDagilimi = kesinKonuDagilimi ?? konular.map((konu) => ({
         konuId: konu.konuId,
         baslik: konu.baslik,
         adet: esitAdet ?? 1,
     }));
 
     let parcaKonulari = [];
-    if (yeniAtamalar && konular.length) {
+    if ((yeniAtamalar || planDagiliminiGetir) && konular.length) {
         // Yalnızca haritada konuya bağlanmış metin parçaları gönderilir.
         const grupButcesi = Math.max(2_000, Math.floor(deps.kaynakButcesi / konular.length));
         for (const konu of konular) {
-            const parcalar = konuIcinParcalariSec({
+            const parcalar = planParcalari.get(konu.konuId) ?? konuIcinParcalariSec({
                 konu, materyaller, tumParcalar,
             }, deps);
             parcaKonulari.push(...dengeliOzetParcalariniSec(parcalar, grupButcesi)
@@ -431,7 +450,8 @@ const kaynaklariHazirla = async ({
     }
     return {
         materyaller,
-        konuEslesmeleriZorunlu: yeniAtamalar,
+        konuEslesmeleriZorunlu: yeniAtamalar || Boolean(planDagiliminiGetir),
+        kesinKonuDagilimi,
         kaynaklar: kaynakKayitlariniOlustur(benzersizParcalar, materyaller),
         konuDagilimi,
         izinliKonuIds: (konular.length ? konular : tumKonular)
@@ -482,6 +502,8 @@ const testOlusturTekIslem = async ({
     zorluk = "karisik",
     kaynak,
     planGorevId,
+    calismaPlaniId,
+    planDagiliminiGetir,
 }, bagimliliklar = {}) => {
     const sonZaman = Date.now() + 112_000;
     const deps = bagimliliklariGetir(bagimliliklar);
@@ -516,6 +538,7 @@ const testOlusturTekIslem = async ({
             materyalId,
             konuId,
             kaynak,
+            planDagiliminiGetir,
         }, deps);
         asama = "KAYNAK_HAZIRLAMA";
         const kaynakVerisi = await kaynaklariHazirla({
@@ -524,6 +547,7 @@ const testOlusturTekIslem = async ({
             kapsamTuru,
             hedef,
             soruSayisi,
+            planDagiliminiGetir,
         }, deps);
         Object.assign(tanilama, {
             kaynakMateryalSayisi: kaynakVerisi.materyaller.length,
@@ -537,7 +561,13 @@ const testOlusturTekIslem = async ({
                 0
             ),
         });
-        const zorlukDagilimi = zorlukDagiliminiOlustur(zorluk, soruSayisi);
+        const { kesinKonuDagilimi } = kaynakVerisi;
+        const zorlukDagilimi = kesinKonuDagilimi
+            ? kesinKonuDagilimi.reduce((dagilim, konu) => {
+                dagilim[konu.zorluk] = (dagilim[konu.zorluk] ?? 0) + konu.adet;
+                return dagilim;
+            }, {})
+            : zorlukDagiliminiOlustur(zorluk, soruSayisi);
         asama = "GEMINI_URETIMI";
         // Tek üretim; kalite kuralları prompt içinde, ek onarım isteği yok.
         const geminiSonucu = await deps.geminiTestUret({
@@ -549,6 +579,7 @@ const testOlusturTekIslem = async ({
             soruSayisi,
             zorlukDagilimi,
             konuDagilimi: kaynakVerisi.konuDagilimi,
+            kesinKonuDagilimi,
             kaynaklar: kaynakVerisi.kaynaklar,
             izinliKonuIds: kaynakVerisi.izinliKonuIds,
             konuEslesmeleriZorunlu: kaynakVerisi.konuEslesmeleriZorunlu,
@@ -562,10 +593,12 @@ const testOlusturTekIslem = async ({
         const denetimliSorular = testSorulariniDogrula(geminiSonucu, {
             soruSayisi, zorlukDagilimi,
             konuDagilimi: kaynakVerisi.konuDagilimi,
+            kesinKonuDagilimi,
             kaynaklar: kaynakVerisi.kaynaklar,
             izinliKonuIds: kaynakVerisi.izinliKonuIds,
         });
         asama = "KAYNAK_SURUM_DOGRULAMA";
+        if (planDagiliminiGetir) await dersiGetir({ kullaniciId, dersId }, deps.DersModel);
         await kaynakSurumleriniDogrula({
             kullaniciId,
             dersId,
@@ -576,6 +609,7 @@ const testOlusturTekIslem = async ({
 
         asama = "TEST_KAYDI";
         const testBelgesi = await deps.TestModel.create({
+            ...(planDagiliminiGetir ? { _id: planGorevId, calismaPlaniId } : {}),
             kullaniciId,
             dersId,
             kapsamTuru,
@@ -595,6 +629,16 @@ const testOlusturTekIslem = async ({
                 VARSAYILAN_GEMINI_MODELI,
             durum: "hazirlandi",
         });
+        if (planDagiliminiGetir) {
+            try {
+                await dersiGetir({ kullaniciId, dersId }, deps.DersModel);
+            } catch (hata) {
+                if (hata.kod === "DERS_BULUNAMADI") await deps.TestModel.deleteOne({
+                    _id: testBelgesi._id, kullaniciId, dersId, calismaPlaniId,
+                });
+                throw hata;
+            }
+        }
         try {
             uretimIzleyicisi?.tamamla?.({ sonuc: "basarili" });
         } catch {
@@ -872,6 +916,7 @@ export const testOlustur = async (girdi, bagimliliklar = {}) => {
         girdi.soruSayisi ?? 10, girdi.zorluk ?? "karisik",
         girdi.kaynak === "adaptif",
         String(girdi.planGorevId || ""),
+        Boolean(girdi.planDagiliminiGetir),
     ]);
     if (devamEdenTestler.has(anahtar)) return devamEdenTestler.get(anahtar);
     const islem = testOlusturTekIslem(girdi, bagimliliklar);
