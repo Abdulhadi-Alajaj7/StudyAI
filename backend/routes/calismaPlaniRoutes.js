@@ -1,11 +1,12 @@
 import express from "express";
 import kimlikDogrula from "../middleware/auth.js";
-import { listele, olustur, uygunDersler, detay, yenile, baslat, tamamlanmayiKontrolEt, testOnerisi, testBaslat, gorevYanlislari } from "../controllers/calismaPlaniController.js";
+import { listele, olustur, uygunDersler, dersSecenekleri, detay, yenile, baslat, tamamlanmayiKontrolEt, testOnerisi, testBaslat, gorevYanlislari } from "../controllers/calismaPlaniController.js";
 
 const router = express.Router();
 router.use(kimlikDogrula);
 router.route("/").get(listele).post(olustur);
 router.get("/uygun-dersler", uygunDersler);
+router.get("/ders-secenekleri", dersSecenekleri);
 router.get("/:id", detay);
 router.post("/:id/yenile", yenile);
 router.post("/:id/gorevler/:gorevId/baslat", baslat);

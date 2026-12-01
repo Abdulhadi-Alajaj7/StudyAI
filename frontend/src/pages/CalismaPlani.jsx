@@ -2,15 +2,17 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import {
     ArrowLeftIcon, ArrowUturnRightIcon, BookOpenIcon, CalendarDaysIcon, CheckCircleIcon,
-    ChevronRightIcon, ClipboardDocumentListIcon, ExclamationTriangleIcon, InformationCircleIcon,
-    PlusIcon, RectangleStackIcon, XMarkIcon,
+    ArrowTrendingDownIcon, ArrowTrendingUpIcon, ChartBarIcon, ChevronRightIcon, ClipboardDocumentListIcon,
+    DocumentTextIcon, ExclamationTriangleIcon, InformationCircleIcon, LockClosedIcon, MagnifyingGlassIcon,
+    PlayCircleIcon, PlusIcon, RectangleStackIcon, TrophyIcon, XMarkIcon,
 } from "@heroicons/react/24/outline";
 import DersGorunumSimgesi from "../components/DersGorunumSimgesi.jsx";
 import { calismaPlaniApi } from "../services/calismaPlaniApi.mjs";
 import dersOzetiApi from "../services/dersOzetiApi.mjs";
 import { calismaPlaniYolu, planGorevHedefi, planGorevSorgusu } from "../utils/calismaPlaniYollari.mjs";
-import { kalanSinavGunu, sinavTarihiniYaz } from "../utils/sinavYardimcilari.mjs";
-import { testCozmeYolu } from "../utils/testlerYardimcilari.mjs";
+import { aramaMetni, kalanSinavGunu, sinavTarihiniYaz } from "../utils/sinavYardimcilari.mjs";
+import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
+import { testCozmeYolu, testSonucYolu } from "../utils/testlerYardimcilari.mjs";
 import { OzetIcerigi } from "./DersOzet.jsx";
 import { CalismaKartlariIcerigi } from "./DersCalismaKartlari.jsx";
 import { YanlislarIcerigi } from "./Yanlislarim.jsx";
@@ -72,7 +74,11 @@ function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
     const [hata, setHata] = useState("");
     const [deneme, setDeneme] = useState(0);
     const [secim, setSecim] = useState("");
+    const [arama, setArama] = useState("");
     const [mesgul, setMesgul] = useState(false);
+    const sorgu = aramaMetni(arama.trim());
+    const gorunenDersler = dersler?.filter(ders => aramaMetni(ders.dersAdi).includes(sorgu));
+    const secilebilir = gorunenDersler?.some(ders => ders._id === secim && ders.uygun);
 
     useEffect(() => {
         const dialog = dialogRef.current;
@@ -89,7 +95,7 @@ function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
 
     useEffect(() => {
         const controller = new AbortController();
-        calismaPlaniApi.uygunDersler(controller.signal).then(data => {
+        calismaPlaniApi.dersSecenekleri(controller.signal).then(data => {
             if (!controller.signal.aborted) setDersler(data.dersler);
         }).catch(hata => {
             if (!controller.signal.aborted) setHata(hataMesaji(hata, "Dersler yüklenemedi."));
@@ -99,7 +105,7 @@ function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
 
     async function olustur(event) {
         event.preventDefault();
-        if (!secim || islem.current) return;
+        if (!secilebilir || islem.current) return;
         islem.current = true;
         setMesgul(true);
         setHata("");
@@ -128,14 +134,25 @@ function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
                 <button type="button" data-ilk-odak aria-label="Pencereyi kapat" disabled={mesgul} onClick={onKapat}
                     className="rounded-lg p-1.5 hover:bg-slate-500/15"><XMarkIcon className="size-5" aria-hidden="true" /></button>
             </header>
+            <div className="relative shrink-0">
+                <MagnifyingGlassIcon className={`pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 ${ikincil(isDark)}`} aria-hidden="true" />
+                <input type="search" aria-label="Derslerde ara" placeholder="Derslerde ara..." value={arama} disabled={mesgul}
+                    onChange={event => setArama(event.target.value)}
+                    onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
+                    className={`w-full rounded-xl border py-2.5 pr-4 pl-10 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500 ${isDark ? "border-slate-600 bg-slate-800/55" : "border-slate-300 bg-white"}`} />
+            </div>
             <div className="min-h-0 space-y-2 overflow-y-auto pr-1 [scrollbar-width:thin] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-500/60 [&::-webkit-scrollbar]:w-1.5">
                 {!dersler && !hata && <p role="status" className="p-3">Dersler yükleniyor…</p>}
-                {dersler?.length === 0 && <p className="p-3">Çalışma planı oluşturabileceğin hazır bir ders bulunmuyor.</p>}
-                {dersler?.map(ders => {
+                {gorunenDersler?.length === 0 && <p role="status" className="p-3">
+                    {sorgu ? "Aramanla eşleşen ders bulunamadı." : "Henüz ders bulunmuyor."}
+                </p>}
+                {gorunenDersler?.map(ders => {
                     const deger = ders.hakimiyet.gosterimYuzdesi;
+                    const nedenId = `${baslik}-${ders._id}-neden`;
                     return <label key={ders._id}
-                        className={`grid cursor-pointer grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-xl border p-3 focus-within:ring-2 focus-within:ring-violet-400 sm:grid-cols-[auto_auto_minmax(0,1fr)_minmax(9rem,0.9fr)] ${secim === ders._id ? "border-violet-500 bg-violet-500/15" : "border-slate-500/25 hover:border-violet-400"}`}>
-                        <input type="radio" name="plan-dersi" value={ders._id} checked={secim === ders._id} disabled={mesgul}
+                        className={`grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-xl border p-3 focus-within:ring-2 focus-within:ring-violet-400 sm:grid-cols-[auto_auto_minmax(0,1fr)_minmax(9rem,0.9fr)] ${!ders.uygun ? "cursor-not-allowed border-slate-500/20 bg-slate-500/10" : secim === ders._id ? "cursor-pointer border-violet-500 bg-violet-500/15" : "cursor-pointer border-slate-500/25 hover:border-violet-400"}`}>
+                        <input type="radio" name="plan-dersi" value={ders._id} checked={secim === ders._id} disabled={mesgul || !ders.uygun}
+                            aria-describedby={ders.uygun ? undefined : nedenId}
                             onChange={() => setSecim(ders._id)} className="size-5 accent-violet-600" aria-label={ders.dersAdi} />
                         <DersGorunumSimgesi renk={ders.renk} simge={ders.simge} isDark={isDark} />
                         <span className="min-w-0">
@@ -144,6 +161,9 @@ function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
                                 <CalendarDaysIcon className="size-4 shrink-0" aria-hidden="true" />
                                 {ders.sinav ? sinavaKalan(ders.sinav.kalanGun) : "Yaklaşan sınav yok"}
                             </span>
+                            {!ders.uygun && <span id={nedenId} className={`mt-1 flex items-start gap-1.5 text-xs ${ikincil(isDark)}`}>
+                                <LockClosedIcon className="size-4 shrink-0" aria-hidden="true" />{ders.uygunOlmamaNedeni}
+                            </span>}
                         </span>
                         <span className="col-span-3 min-w-0 sm:col-span-1">
                             <span className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
@@ -164,7 +184,7 @@ function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
             </div>}
             <footer className="flex shrink-0 flex-wrap justify-end gap-2">
                 <button type="button" className={ikincilDugme} disabled={mesgul} onClick={onKapat}>Vazgeç</button>
-                <button type="submit" className={birincil} disabled={!secim || mesgul}>{mesgul ? "Plan hazırlanıyor…" : "Plan Oluştur"}</button>
+                <button type="submit" className={birincil} disabled={!secilebilir || mesgul}>{mesgul ? "Plan hazırlanıyor…" : "Plan Oluştur"}</button>
             </footer>
         </form>
     </dialog>;
@@ -231,7 +251,99 @@ function PlanOzeti({ plan, isDark, aktif, mesgul, tamamla }) {
     </div>;
 }
 
-function PlanAdimi({ plan, gorev, isDark, mesgul, tamamla, atla, testBaslat, testeGit }) {
+function AdimPaneli({ isDark, simge: Simge, baslik, aciklama, olumlu = false, children }) {
+    return <div className={`flex min-h-72 flex-col items-center justify-center gap-5 rounded-2xl border px-5 py-8 text-center sm:px-8 sm:py-10 ${panel(isDark)}`}>
+        <div className={`grid size-[4.5rem] place-items-center rounded-2xl border ${olumlu
+            ? "border-emerald-500/25 bg-emerald-500/15 text-emerald-500"
+            : "border-violet-500/30 bg-violet-500/15 text-violet-500"}`}>
+            <Simge className="size-10" aria-hidden="true" />
+        </div>
+        <div className="space-y-2">
+            <h3 className="text-xl font-bold sm:text-2xl">{baslik}</h3>
+            {aciklama && <p className={`mx-auto max-w-md text-sm leading-6 ${ikincil(isDark)}`}>{aciklama}</p>}
+        </div>
+        {children}
+    </div>;
+}
+
+function HakimiyetKarti({ baslik, deger, onDegerlendirme, isDark }) {
+    const seviye = deger < 50 ? "zayif" : deger < 80 ? "gelistirilmeli" : "iyi";
+    const metinRenkleri = isDark
+        ? { zayif: "text-rose-300", gelistirilmeli: "text-amber-300", iyi: "text-emerald-300" }
+        : { zayif: "text-rose-700", gelistirilmeli: "text-amber-700", iyi: "text-emerald-700" };
+    return <div className={`min-w-0 space-y-2 rounded-xl border p-3 sm:p-4 ${panel(isDark)}`}>
+        <h2 className={`text-xs font-semibold sm:text-sm ${ikincil(isDark)}`}>{baslik}</h2>
+        <p className={`text-lg font-bold tabular-nums sm:text-2xl ${deger != null ? metinRenkleri[seviye] : ""}`}>{yuzdeYaz(deger)}</p>
+        {deger != null && <div role="progressbar" aria-label={baslik} aria-valuenow={deger}
+            className={`h-2 overflow-hidden rounded-full ${isDark ? "bg-slate-700" : "bg-slate-200"}`}>
+            <div className={`h-full rounded-full ${renkler[seviye]}`} style={{ width: `${deger}%` }} />
+        </div>}
+        {onDegerlendirme && <p className={`text-xs ${ikincil(isDark)}`}>Ön Değerlendirme</p>}
+    </div>;
+}
+
+function CalismaTamamlama({ plan, isDark }) {
+    const baslik = useRef(null);
+    const { hakimiyet: baslangic, bitisHakimiyeti: bitis } = plan;
+    const fark = baslangic != null && bitis != null ? bitis - baslangic : null;
+    const farkGosterimi = fark?.toLocaleString("tr-TR", { maximumFractionDigits: 2, signDisplay: "always" });
+    const FarkSimgesi = fark > 0 ? ArrowTrendingUpIcon : ArrowTrendingDownIcon;
+
+    useEffect(() => {
+        baslik.current?.focus();
+    }, []);
+
+    return <section aria-labelledby="tamamlama-basligi" className={`mx-auto max-w-2xl space-y-6 rounded-2xl border p-4 text-center sm:p-8 ${panel(isDark)}`}>
+        <div className="space-y-2">
+            <div className="mx-auto mb-3 grid size-[4.5rem] place-items-center rounded-2xl border border-emerald-500/25 bg-emerald-500/15 text-emerald-500">
+                <TrophyIcon className="size-10" aria-hidden="true" />
+            </div>
+            <h1 id="tamamlama-basligi" ref={baslik} tabIndex={-1} className="text-2xl font-bold sm:text-3xl">Tebrikler!</h1>
+            <p className="font-semibold">Çalışma planını tamamladın.</p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2 text-sm">
+                <DersGorunumSimgesi {...plan.ders} isDark={isDark} className="size-8" iconClassName="size-4" />
+                <span className="min-w-0 break-words">{plan.dersAdi}</span>
+                <span className={ikincil(isDark)}>{plan.kapsam === "ana" ? "Hedef Ana Konu" : "Hedef Konu"} · {plan.konuAdi}</span>
+            </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:gap-4">
+            <HakimiyetKarti baslik="Başlangıç Hâkimiyeti" deger={baslangic} onDegerlendirme={plan.hakimiyetOnDegerlendirme} isDark={isDark} />
+            <HakimiyetKarti baslik="Son Hâkimiyet" deger={bitis} onDegerlendirme={plan.bitisHakimiyetOnDegerlendirme} isDark={isDark} />
+        </div>
+        {baslangic == null && bitis != null && <div className="space-y-1 text-sm">
+            <p className="font-semibold">İlk hâkimiyet değerlendirmen tamamlandı.</p>
+            <p className={ikincil(isDark)}>Sonraki çalışmalarında gelişimini takip edebilirsin.</p>
+        </div>}
+        {fark === 0 && <p className={`text-sm ${ikincil(isDark)}`}>Hâkimiyet seviyen değişmedi.</p>}
+        {fark !== null && fark !== 0 && <p className={`flex items-center justify-center gap-2 font-bold ${fark > 0
+            ? isDark ? "text-emerald-300" : "text-emerald-700"
+            : isDark ? "text-rose-300" : "text-rose-700"}`}>
+            <FarkSimgesi className="size-5" aria-hidden="true" />
+            {farkGosterimi} Puan {fark > 0 ? "Gelişim" : "Düşüş"}
+        </p>}
+        <div className="border-t border-slate-500/25 pt-4 text-left">
+            <h2 className="mb-2 font-bold">Çalışma Özeti</h2>
+            <ul className="divide-y divide-slate-500/20">
+                {plan.gorevler.map(gorev => {
+                    const [ad] = gorevBilgileri[gorev.tur];
+                    const Simge = gorev.durum === "tamamlandi" ? CheckCircleIcon : ArrowUturnRightIcon;
+                    return <li key={gorev._id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                        <span className="flex min-w-0 items-center gap-2">
+                            <Simge className={`size-5 shrink-0 ${gorev.durum === "tamamlandi" ? "text-emerald-500" : "text-slate-500"}`} aria-hidden="true" />
+                            {ad}
+                        </span>
+                        <Durum durum={gorev.durum} kullanilamaz={gorev.kullanilamaz} />
+                    </li>;
+                })}
+            </ul>
+        </div>
+        <Link to={calismaPlaniYolu()} className={`${ikincilDugme} w-full`}>
+            <ArrowLeftIcon className="size-4" aria-hidden="true" />Çalışma Planlarıma Dön
+        </Link>
+    </section>;
+}
+
+function PlanAdimi({ plan, gorev, isDark, mesgul, tamamla, atla, testBaslat, testeGit, bitir }) {
     const [sonucuGoster, setSonucuGoster] = useState(gorev.tur === "adaptif");
     const kapsam = useMemo(() => ({
         konuId: plan.konuId, konuAdi: plan.konuAdi, altKonular: plan.altKonular ?? [], baslamaTarihi: gorev.baslamaTarihi,
@@ -240,41 +352,69 @@ function PlanAdimi({ plan, gorev, isDark, mesgul, tamamla, atla, testBaslat, tes
     const aktif = plan.aktif && gorev.durum === "devam_ediyor";
 
     if (gorev.tur === "ozet" && plan.kaynakVar) return <PlanOzeti {...{ plan, isDark, aktif, mesgul, tamamla }} />;
-    if (gorev.tamamlayanKayitId && ["adaptif", "yanlis"].includes(gorev.tur) && plan.kaynakVar) {
+    if (gorev.tamamlayanKayitId && ["adaptif", "yanlis"].includes(gorev.tur)) {
         return <div className="space-y-3">
             {gorev.tur === "yanlis" && <button type="button" className={ikincilDugme} aria-expanded={sonucuGoster}
                 onClick={() => setSonucuGoster(s => !s)}>{sonucuGoster ? "Tekrar Testi Sonucunu Gizle" : "Tekrar Testi Sonucunu İncele"}</button>}
             {sonucuGoster && <TestSonucuIcerigi isDark={isDark} ders={{ dersAdi: plan.dersAdi }} dersId={plan.dersId}
-                testId={gorev.tamamlayanKayitId} beklenenBaglanti={baglanti} gomulu />}
+                testId={gorev.tamamlayanKayitId} beklenenBaglanti={baglanti} gomulu
+                altEylem={gorev.tur === "adaptif" && plan.durum === "tamamlandi" ? bitir : null} />}
         </div>;
     }
     if (!aktif) return <div className={`rounded-2xl border p-5 ${panel(isDark)}`}>
         <Durum durum={gorev.durum === "devam_ediyor" ? "arsivlendi" : gorev.durum} />
     </div>;
     if (gorev.tur === "kart") return <CalismaKartlariIcerigi isDark={isDark} dersId={plan.dersId} planKapsami={kapsam}
-        planEylemleri={({ degerlendirildi, kaydediliyor }) => <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={birincil} disabled={mesgul || kaydediliyor || !degerlendirildi} onClick={tamamla}>Kart Tekrarını Tamamla</button>
+        planBosDurumu={({ dersteKartVar }) => <AdimPaneli isDark={isDark} simge={RectangleStackIcon}
+            baslik={dersteKartVar ? "Bu konuya ait çalışma kartı bulunmuyor." : "Henüz Çalışma Kartın Yok"}
+            aciklama={dersteKartVar ? undefined : "Bu derse ait çalışma kartı bulunmuyor. Kart oluşturarak bilgilerini pekiştirebilirsin."}>
+            <div className="flex flex-col items-center gap-2">
+                {!dersteKartVar && <Link to={dersDetayYolu(plan.dersId, "calisma-kartlari")} className={birincil}>
+                    <PlusIcon className="size-5" aria-hidden="true" />Kart Oluşturmaya Git
+                </Link>}
+                <button type="button" className={ikincilDugme} disabled={mesgul} onClick={atla}>Bu Adımı Geç</button>
+            </div>
+        </AdimPaneli>}
+        planEylemleri={({ degerlendirildi, kaydediliyor, filtredeKartVar }) => <div className="flex flex-wrap items-center gap-2">
+            {(filtredeKartVar || degerlendirildi) && <button type="button" className={birincil} disabled={mesgul || kaydediliyor || !degerlendirildi}
+                onClick={tamamla}>Kart Tekrarını Tamamla</button>}
             {!degerlendirildi && <button type="button" className={ikincilDugme} disabled={mesgul || kaydediliyor} onClick={atla}>Bu Adımı Geç</button>}
         </div>} />;
     if (gorev.tur === "yanlis" && !plan.devamEdenTestId) return <YanlislarIcerigi planGorevi={{ plan, gorev }}
-        planEylemleri={() => <button type="button" className={birincil} disabled={mesgul} onClick={atla}>Sonraki Adıma Geç</button>} />;
+        planEylemleri={() => <AdimPaneli isDark={isDark} simge={CheckCircleIcon} olumlu baslik="Tekrar Edilecek Yanlış Soru Yok"
+            aciklama="Bu konuya ait tekrar edilmesi gereken yanlış sorun bulunmuyor. Adaptif teste geçebilirsin.">
+            <button type="button" className={`${birincil} w-full max-w-64`} disabled={mesgul} onClick={atla}>Sonraki Adıma Geç</button>
+        </AdimPaneli>} />;
+    if (gorev.tur === "adaptif") return <AdimPaneli isDark={isDark} simge={ClipboardDocumentListIcon} baslik="Bilgini Test Et" aciklama={plan.konuAdi}>
+        <dl className="grid w-full max-w-md grid-cols-2 gap-2 sm:gap-4">
+            {[[DocumentTextIcon, "Soru", "20"], [ChartBarIcon, "Zorluk Seviyesi", "Adaptif"]].map(([Simge, etiket, deger]) =>
+                <div key={etiket} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 rounded-xl border border-slate-500/25 bg-violet-500/5 p-2.5 text-left sm:p-4">
+                    <Simge className="row-span-2 size-5 text-violet-500 sm:size-6" aria-hidden="true" />
+                    <dt className={`col-start-2 row-start-2 text-xs ${ikincil(isDark)}`}>{etiket}</dt>
+                    <dd className="col-start-2 row-start-1 font-bold sm:text-lg">{deger}</dd>
+                </div>)}
+        </dl>
+        <p className={`text-sm ${ikincil(isDark)}`}>Performansına göre hazırlanan sorularla konu hâkimiyetini değerlendir.</p>
+        <button type="button" className={`${birincil} w-full max-w-64`} disabled={mesgul}
+            onClick={plan.devamEdenTestId ? () => testeGit(plan.devamEdenTestId) : testBaslat}>
+            <PlayCircleIcon className="size-5" aria-hidden="true" />
+            {plan.devamEdenTestId ? "Teste Devam Et" : mesgul ? "Test hazırlanıyor…" : "Testi Oluştur"}
+        </button>
+    </AdimPaneli>;
     return <div className={`space-y-4 rounded-2xl border p-5 ${panel(isDark)}`}>
         <div>
             <h3 className="text-lg font-bold">{plan.konuAdi}</h3>
-            <p className={`mt-1 text-sm ${ikincil(isDark)}`}>{gorev.tur === "yanlis"
-                ? "Yanlışlardan tekrar testine kaldığın yerden devam edebilirsin."
-                : "20 soru · Alt konulardaki performansına göre hazırlanan testle konu hâkimiyetini değerlendir."}</p>
+            <p className={`mt-1 text-sm ${ikincil(isDark)}`}>Yanlışlardan tekrar testine kaldığın yerden devam edebilirsin.</p>
         </div>
-        <button type="button" className={birincil} disabled={mesgul}
-            onClick={plan.devamEdenTestId ? () => testeGit(plan.devamEdenTestId) : testBaslat}>
-            {plan.devamEdenTestId ? "Teste Devam Et" : mesgul ? "Test hazırlanıyor…" : "Testi Oluştur"}
+        <button type="button" className={birincil} disabled={mesgul} onClick={() => testeGit(plan.devamEdenTestId)}>
+            Teste Devam Et
         </button>
     </div>;
 }
 
 function PlanIcerigi({ planId, isDark }) {
     const navigate = useNavigate();
-    const [sorgu] = useSearchParams();
+    const [sorgu, setSorgu] = useSearchParams();
     const donusAdimi = sorgu.get("adim");
     const [veri, setVeri] = useState(null);
     const [hata, setHata] = useState("");
@@ -337,11 +477,25 @@ function PlanIcerigi({ planId, isDark }) {
 
     const testeGit = testId => navigate(testCozmeYolu(plan.dersId, testId) + planGorevSorgusu(planId, seciliId));
     const baslangic = plan?.hakimiyet;
-    const bitis = plan?.bitisHakimiyeti;
-    const fark = baslangic != null && bitis != null ? Math.round((bitis - baslangic) * 10) / 10 : null;
     const sinav = ana && plan.aktif ? plan.sinav?.kalanGun
         : plan?.sinavTarihi ? kalanSinavGunu(plan.sinavTarihi, plan.gun) : null;
-    return <main dir="ltr" className={`mx-auto max-w-6xl space-y-5 ${isDark ? "text-slate-100" : "text-slate-900"}`}>
+    const sayfaSinifi = `mx-auto max-w-6xl space-y-5 ${isDark ? "text-slate-100" : "text-slate-900"}`;
+    const bitir = plan?.durum === "tamamlandi" && <div className="flex justify-center py-3">
+        <button type="button" className={`${birincil} w-full max-w-xs`}
+            onClick={() => setSorgu(onceki => {
+                const sonraki = new URLSearchParams(onceki);
+                sonraki.set("gorunum", "tamamlandi");
+                return sonraki;
+            })}>
+            <CheckCircleIcon className="size-5" aria-hidden="true" />Çalışmayı Bitir
+        </button>
+    </div>;
+
+    if (plan?.durum === "tamamlandi" && sorgu.get("gorunum") === "tamamlandi") return <main dir="ltr" className={sayfaSinifi}>
+        <CalismaTamamlama plan={plan} isDark={isDark} />
+    </main>;
+
+    return <main dir="ltr" className={sayfaSinifi}>
         {planId && <Link to={calismaPlaniYolu()} className={`inline-flex items-center gap-2 text-sm font-semibold hover:underline ${soluk}`}>
             <ArrowLeftIcon className="size-4" aria-hidden="true" /> Çalışma Planlarıma Dön
         </Link>}
@@ -434,7 +588,7 @@ function PlanIcerigi({ planId, isDark }) {
                 </nav>
                 {seciliGorev && <section aria-labelledby="plan-adim-basligi" className="space-y-3">
                     <h2 id="plan-adim-basligi" ref={adimBasligi} tabIndex={-1} className="text-lg font-bold">{gorevBilgileri[seciliGorev.tur][0]}</h2>
-                    <PlanAdimi key={seciliId} plan={plan} gorev={seciliGorev} isDark={isDark} mesgul={bekleyen}
+                    <PlanAdimi key={seciliId} plan={plan} gorev={seciliGorev} isDark={isDark} mesgul={bekleyen} bitir={bitir}
                         tamamla={() => calistir(() => ilerlet(false))} atla={() => calistir(() => ilerlet(true))} testeGit={testeGit}
                         testBaslat={() => calistir(async () => {
                             const { testId } = await calismaPlaniApi.testBaslat(planId, seciliId);
@@ -448,6 +602,9 @@ function PlanIcerigi({ planId, isDark }) {
                         <Simge className="size-5 text-violet-500" aria-hidden="true" />
                         <h3 className="min-w-0 flex-1 font-bold">{i + 1}. {baslik}</h3>
                         <Durum durum={!plan.aktif && gorev.durum === "devam_ediyor" ? "arsivlendi" : gorev.durum} kullanilamaz={gorev.kullanilamaz} />
+                        {!plan.aktif && plan.kaynakVar && gorev.durum === "tamamlandi" && gorev.tamamlayanKayitId &&
+                            ["adaptif", "tanilayici", "yanlis"].includes(gorev.tur) && <Link
+                                to={testSonucYolu(plan.dersId, gorev.tamamlayanKayitId)} className={ikincilDugme}>Test Sonucunu İncele</Link>}
                         {plan.aktif && !gorev.kullanilamaz && gorev.durum !== "tamamlandi" && <button type="button" className={ikincilDugme}
                             disabled={bekleyen} onClick={() => calistir(async () => {
                                 await calismaPlaniApi.gorevBaslat(planId, gorev._id);
@@ -456,17 +613,7 @@ function PlanIcerigi({ planId, isDark }) {
                     </article>;
                 })}
             </section>}
-            {plan.durum === "tamamlandi" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
-                <div>
-                    <p className="font-bold">Tebrikler! Çalışma planını tamamladın.</p>
-                    {ana && <p className={`mt-1 text-sm ${soluk}`}>
-                        Başlangıç {yuzdeYaz(baslangic)} · Tamamlandığında {yuzdeYaz(bitis)}
-                        {plan.bitisHakimiyetOnDegerlendirme && " (ön değerlendirme)"}
-                        {fark !== null && ` · Değişim ${fark > 0 ? "+" : ""}${fark.toLocaleString("tr-TR")} yüzde puan`}
-                    </p>}
-                </div>
-                <button type="button" className={birincil} onClick={event => setModal(event.currentTarget)}>Yeni Çalışma Planı Oluştur</button>
-            </div>}
+            {(!ana || (seciliGorev?.tur === "adaptif" && !seciliGorev.tamamlayanKayitId)) && bitir}
         </>}
         {modal && <DersSecimiModal isDark={isDark} tetikleyici={modal} onKapat={() => setModal(null)} onOlustur={plan => {
             setModal(null);

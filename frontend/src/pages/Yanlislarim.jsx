@@ -145,10 +145,7 @@ export function YanlislarIcerigi({ planGorevi, planEylemleri }) {
     const vurgu = isDark ? "text-violet-300" : "text-violet-700";
     const alan = `mt-1.5 w-full rounded-xl border px-3 py-2.5 text-sm ${isDark ? "border-[#40506E] bg-[#10182A]" : "border-[#CBD5E1] bg-white"}`;
 
-    if (gomulu && sorular && !liste.length) return <div className={`space-y-4 rounded-2xl border p-5 ${kart}`}>
-        <p>Bu konuya ait tekrar edilmesi gereken yanlış sorun bulunmuyor.</p>
-        {planEylemleri()}
-    </div>;
+    if (gomulu && sorular && !liste.length) return planEylemleri();
 
     return <section aria-label={gomulu ? "Tekrar edilebilir yanlış sorular" : undefined}
         aria-labelledby={gomulu ? undefined : "yanlislarim-baslik"} className={`mx-auto max-w-5xl space-y-5 ${isDark ? "text-slate-100 [color-scheme:dark]" : "text-slate-900"}`}>

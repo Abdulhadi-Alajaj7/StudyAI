@@ -19,6 +19,9 @@ const islem = fn => async (req, res) => {
 
 export const listele = islem(async kullaniciId => ({ planlar: await planlariListele(kullaniciId) }));
 export const uygunDersler = islem(async kullaniciId => ({ dersler: await planDersleriniGetir(kullaniciId) }));
+export const dersSecenekleri = islem(async kullaniciId => ({
+    dersler: await planDersleriniGetir(kullaniciId, undefined, { tumDersler: true }),
+}));
 export const olustur = islem((kullaniciId, _id, _gorevId, girdi) => planOlustur(kullaniciId, girdi?.dersId));
 export const detay = islem(async (kullaniciId, id) => ({ plan: await planGetir(kullaniciId, id) }));
 export const yenile = islem(async (kullaniciId, id) => ({ plan: await planYenile(kullaniciId, id) }));

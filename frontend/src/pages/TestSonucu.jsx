@@ -56,7 +56,7 @@ const durumSunumu = {
     },
 };
 
-export function TestSonucuIcerigi({ isDark, ders, dersId, testId, planBaglantisi, gomulu = false, beklenenBaglanti }) {
+export function TestSonucuIcerigi({ isDark, ders, dersId, testId, planBaglantisi, gomulu = false, beklenenBaglanti, altEylem }) {
     const navigate = useNavigate();
     const [test, setTest] = useState(null);
     const [yukleniyor, setYukleniyor] = useState(true);
@@ -151,6 +151,7 @@ export function TestSonucuIcerigi({ isDark, ders, dersId, testId, planBaglantisi
                         (planBaglantisi ? planGorevSorgusu(planBaglantisi.plan, planBaglantisi.gorev) : ""), { replace: true })}
                         className="h-10 rounded-xl bg-[#5B50E6] px-4 text-[12px] font-bold text-white">Teste Devam Et</button>}
                 </div>}
+                {altEylem}
             </section>
         );
     }
@@ -287,6 +288,7 @@ export function TestSonucuIcerigi({ isDark, ders, dersId, testId, planBaglantisi
                     })}
                 </div>
             </section>
+            {altEylem}
         </div>
     );
 }

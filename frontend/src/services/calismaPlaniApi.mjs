@@ -9,7 +9,7 @@ const veri = istek => istek.then(yanit => yanit.data);
 export const calismaPlaniApi = {
     listele: signal => veri(api.get(temel, ayarlar(signal))),
     getir: (id, signal) => veri(api.get(yol(id), ayarlar(signal))),
-    uygunDersler: signal => veri(api.get(`${temel}/uygun-dersler`, ayarlar(signal))),
+    dersSecenekleri: signal => veri(api.get(`${temel}/ders-secenekleri`, ayarlar(signal))),
     olustur: dersId => veri(api.post(temel, { dersId }, ayarlar())),
     gorevBaslat: (id, gorev) => veri(api.post(`${gorevYolu(id, gorev)}/baslat`, {}, ayarlar())),
     goreviKontrolEt: (id, gorev, onay = false) => veri(api.patch(gorevYolu(id, gorev), { onay }, ayarlar())),

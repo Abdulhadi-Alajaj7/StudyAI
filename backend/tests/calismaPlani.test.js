@@ -48,12 +48,22 @@ test("Yeni plan yaşam döngüsü ve eski alt konu kayıtları sahiplik ve gerç
     konu.anaKonular[0].altKonular[0].kaynakMateryalIds = [materyalId];
     const digerDersId = id(), surumId = id();
     const digerDers = { ...ders, _id: digerDersId, dersAdi: "İkinci ders" };
+    const onaysizDers = { ...ders, _id: id(), dersAdi: "Onaysız ders", materyallerOnaylandi: false };
+    const haritasizDers = { ...ders, _id: id(), dersAdi: "Haritası hazırlanan ders" };
+    const gecersizKonuluDers = { ...ders, _id: id(), dersAdi: "Geçerli konusu olmayan ders" };
+    const silinenDers = { ...ders, _id: id(), dersAdi: "Silinen ders", temizleniyor: true };
+    const dersler = [ders, digerDers, onaysizDers, haritasizDers, gecersizKonuluDers, silinenDers];
     const digerHarita = harita(digerDersId, "ikinci-alt");
     digerHarita.anaKonular[0].altKonular[0].kaynakMateryalIds = [materyalId];
     digerHarita.anaKonular[0].sira = 2;
+    digerHarita.parcaAtamaSurumu = 1;
+    digerHarita.parcaKonuAtamalari = [{ materyalId, islemeId: id(), konuIds: ["ikinci-alt"] }];
     digerHarita.anaKonular.push({ konuId: "z-once", baslik: "Önce gelen ana konu", sira: 1,
-        altKonular: [{ konuId: "z-alt", baslik: "İlk alt konu", kaynakMateryalIds: [materyalId] }],
+        altKonular: [{ konuId: "z-alt", baslik: "İlk alt konu" }],
     });
+    const gecersizHarita = harita(gecersizKonuluDers._id, " ");
+    gecersizHarita.anaKonular.push({ konuId: "", altKonular: [{ konuId: "alt" }] });
+    const haritalar = [konu, digerHarita, gecersizHarita, { ...harita(haritasizDers._id, "alt"), durum: "olusturuluyor" }];
     let kaynakVar = true;
     let kayitliOzet = null;
     const planlar = [], testler = [];
@@ -67,17 +77,28 @@ test("Yeni plan yaşam döngüsü ve eski alt konu kayıtları sahiplik ve gerç
         cursor() { return { async *[Symbol.asyncIterator]() { yield* sonuc; }, async close() {} }; },
     });
     t.mock.method(Ders, "find", filtre => komut(kaynakVar && ayni(filtre.kullaniciId, kullaniciId)
-        ? [ders, digerDers].filter(d => !filtre._id || filtre._id.$in?.some(id => ayni(id, d._id)) || ayni(filtre._id, d._id)) : []));
-    t.mock.method(Ders, "findOne", filtre => komut(kaynakVar && ayni(filtre.kullaniciId, kullaniciId) && ayni(filtre._id, dersId) ? ders : null));
+        ? dersler.filter(d => (!filtre.temizleniyor || d.temizleniyor !== filtre.temizleniyor.$ne) &&
+            (filtre.materyallerOnaylandi === undefined || d.materyallerOnaylandi === filtre.materyallerOnaylandi) &&
+            (!filtre._id || filtre._id.$in?.some(id => ayni(id, d._id)) || ayni(filtre._id, d._id))) : []));
+    t.mock.method(Ders, "findOne", filtre => komut(kaynakVar && ayni(filtre.kullaniciId, kullaniciId)
+        ? [ders, digerDers].find(d => ayni(filtre._id, d._id)) : null));
     t.mock.method(Ders, "exists", async filtre => kaynakVar && ayni(filtre.kullaniciId, kullaniciId) && ayni(filtre._id, dersId));
     t.mock.method(KonuHaritasi, "find", filtre => komut(kaynakVar
-        ? [konu, digerHarita].filter(h => filtre.dersId.$in.some(id => ayni(id, h.dersId))) : []));
-    t.mock.method(KonuHaritasi, "findOne", filtre => komut(kaynakVar && ayni(filtre.dersId, dersId) ? konu : null));
+        ? haritalar.filter(h => h.durum === filtre.durum && filtre.dersId.$in.some(id => ayni(id, h.dersId))) : []));
+    t.mock.method(KonuHaritasi, "findOne", filtre => komut(kaynakVar
+        ? haritalar.find(h => ayni(filtre.dersId, h.dersId) && (!filtre.durum || filtre.durum === h.durum)) : null));
     t.mock.method(Materyal, "find", filtre => komut(kaynakVar
         ? [dersId, digerDersId].filter(id => filtre.dersId.$in?.some(d => ayni(d, id)) || ayni(filtre.dersId, id))
             .map(dersId => ({ _id: materyalId, dersId, aktifIslemeId: surumId })) : []));
-    t.mock.method(Materyal, "exists", async () => kaynakVar);
-    t.mock.method(Sinav, "find", () => komut([]));
+    t.mock.method(Materyal, "exists", async () => assert.fail("Plan uygunluğu materyal sorgulamamalı."));
+    const simdi = Date.now();
+    const sinavlar = [
+        { dersId: onaysizDers._id, tarih: planGunu(new Date(simdi - 86_400_000)) },
+        { dersId: onaysizDers._id, tarih: planGunu(new Date(simdi + 2 * 86_400_000)) },
+        { dersId: onaysizDers._id, tarih: planGunu(new Date(simdi + 5 * 86_400_000)) },
+    ];
+    t.mock.method(Sinav, "find", filtre => komut(ayni(filtre.kullaniciId, kullaniciId)
+        ? sinavlar.filter(sinav => filtre.dersId.$in.some(id => ayni(id, sinav.dersId)) && sinav.tarih >= filtre.tarih.$gte) : []));
     t.mock.method(DersOzeti, "findOne", filtre => {
         assert.equal(filtre.uzunluk, "orta");
         assert.equal(filtre.hedefAnahtari, "ana");
@@ -152,6 +173,24 @@ test("Yeni plan yaşam döngüsü ve eski alt konu kayıtları sahiplik ve gerç
     assert.deepEqual(await planlariListele(kullaniciId), []);
     const secenekler = await (await api("/uygun-dersler", kullaniciId)).json();
     assert.equal(secenekler.dersler.length, 2);
+    assert.ok(secenekler.dersler.every(ders => !Object.hasOwn(ders, "uygun")));
+    assert.equal((await api("/ders-secenekleri")).status, 401);
+    const tumSecenekler = (await (await api("/ders-secenekleri", kullaniciId)).json()).dersler;
+    assert.equal(tumSecenekler.length, 5);
+    assert.equal(tumSecenekler[0]._id, String(onaysizDers._id));
+    assert.equal(tumSecenekler[0].sinav.kalanGun, 2);
+    assert.equal(tumSecenekler[0].uygun, false);
+    assert.equal(tumSecenekler[0].uygunOlmamaNedeni, "Ders materyalleri henüz onaylanmadı.");
+    const secenekMap = new Map(tumSecenekler.map(ders => [ders._id, ders]));
+    assert.equal(secenekMap.get(String(dersId)).uygun, true);
+    assert.equal(secenekMap.get(String(digerDersId)).uygun, true);
+    assert.equal(secenekMap.has(String(silinenDers._id)), false);
+    assert.equal(secenekMap.get(String(haritasizDers._id)).uygunOlmamaNedeni, "Konu haritası henüz hazır değil.");
+    assert.equal(secenekMap.get(String(gecersizKonuluDers._id)).uygunOlmamaNedeni, "Konu haritasında çalışma planına uygun ana ve alt konu bulunamadı.");
+    for (const secilemez of [onaysizDers, haritasizDers, gecersizKonuluDers, silinenDers]) {
+        await assert.rejects(() => planOlustur(kullaniciId, String(secilemez._id)), { status: secilemez === haritasizDers ||
+            secilemez === gecersizKonuluDers ? 422 : 404 });
+    }
     assert.deepEqual(await planlariListele(kullaniciId), []);
     await assert.rejects(() => planOlustur(kullaniciId), { status: 400 });
     const sonuclar = await Promise.all([planOlustur(kullaniciId, String(dersId)), planOlustur(kullaniciId, String(dersId))]);
@@ -167,6 +206,9 @@ test("Yeni plan yaşam döngüsü ve eski alt konu kayıtları sahiplik ve gerç
     const digerPlan = await planOlustur(kullaniciId, String(digerDersId));
     assert.equal(digerPlan.yeni, true);
     assert.equal(digerPlan.plan.konuId, "z-once");
+    assert.equal((await planGetir(kullaniciId, String(digerPlan.plan._id))).aktif, true);
+    assert.equal((await planOlustur(kullaniciId, String(digerDersId))).yeni, false);
+    assert.equal(Materyal.find.mock.callCount(), 0);
     await assert.rejects(() => planOlustur(yabanci, String(dersId)), { status: 404 });
     assert.equal((await api(`/${yeniId}`, yabanci)).status, 404);
     await assert.rejects(() => gorevBaslat(kullaniciId, yeniId, yeniTest), { status: 409 });

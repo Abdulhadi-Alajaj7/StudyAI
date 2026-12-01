@@ -59,6 +59,7 @@ const planTesti = { _id: testId, dersId, calismaPlaniId: planId, planGorevId: te
     })),
 };
 let planKaydi = false;
+let kartDurumu = "bos";
 function adimiBitir(indeks, durum) {
     gorevler[indeks].durum = durum;
     plan.tamamlanan += Number(durum === "tamamlandi");
@@ -76,8 +77,9 @@ function adimiBitir(indeks, durum) {
 function planApiYanitiniGetir(path, method, body) {
     const temel = "/calisma-planlari";
     const secim = { ...ders, hakimiyet: { gosterimYuzdesi: null }, sinav: { kalanGun: 2 } };
-    if (path === `${temel}/uygun-dersler`) return { dersler: [
-        { ...secim, _id: digerId, dersAdi: "Sayısal Yöntemler" }, { ...secim, sinav: null },
+    if (path === `${temel}/ders-secenekleri`) return { dersler: [
+        { ...secim, _id: digerId, dersAdi: "Sayısal Yöntemler", uygun: false, uygunOlmamaNedeni: "Konu haritası henüz hazır değil." },
+        { ...secim, sinav: null, uygun: true },
     ] };
     if (path === temel && method === "GET") return { planlar: planKaydi ? [plan] : [] };
     if (path === temel && method === "POST") {
@@ -103,7 +105,13 @@ function planApiYanitiniGetir(path, method, body) {
         assert.equal(method, "GET");
         return { ozet: { uzunluk: "orta", icerik: { genelBakis: "Kayıtlı konu özeti örneği" } } };
     }
-    if (path === `${dersTemeli}/calisma-kartlari`) return { kartlar: [tekrarKarti, { ...tekrarKarti, _id: digerId, konuId: "dugum", soru: "İlgisiz kart" }] };
+    if (path === `${dersTemeli}/calisma-kartlari`) {
+        if (kartDurumu === "bos") return { kartlar: [] };
+        const ilgisiz = { ...tekrarKarti, _id: digerId, konuId: "dugum", soru: "İlgisiz kart" };
+        return { kartlar: kartDurumu === "ilgisiz" ? [ilgisiz] : [
+            tekrarKarti, { ...tekrarKarti, _id: "999999999999999999999999", soru: "İkinci çalışma kartı" }, ilgisiz,
+        ] };
+    }
     if (path === `${dersTemeli}/calisma-kartlari/tekrarlar`) return { kartlar: [], bekleyen: 0 };
     if (path === `${dersTemeli}/calisma-kartlari/${tekrarKarti._id}` && method === "PATCH") {
         Object.assign(tekrarKarti, body);
@@ -122,6 +130,10 @@ function planApiYanitiniGetir(path, method, body) {
         planTesti.durum = "tamamlandi";
         planTesti.tamamlanmaTarihi = "2026-12-01T13:15:00Z";
         planTesti.sonuc = { dogruSayisi: 0, yanlisSayisi: 0, bosSayisi: 20, basariOrani: 0 };
+        for (const soru of planTesti.sorular) {
+            soru.dogruCevap = "A";
+            soru.aciklama = "Soru için kayıtlı açıklama.";
+        }
         return { test: planTesti };
     }
     return null;
@@ -342,6 +354,22 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     assert.equal(await evaluate("document.activeElement.textContent.trim()"), "Çalışma Planı Oluştur");
     await tikla("Çalışma Planı Oluştur");
     await bekle("document.querySelectorAll('dialog input[type=radio]').length===2");
+    const secenekIstekSayisi = () => istekler.filter(i => i.path.endsWith("/ders-secenekleri")).length;
+    const aramaOncesiIstek = secenekIstekSayisi();
+    const ara = metin => evaluate(`(() => {
+        const e = document.querySelector('dialog input[type=search]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ${JSON.stringify(metin)});
+        e.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    assert.ok(await evaluate("document.querySelector('dialog input[type=radio]').disabled && document.querySelector('dialog').textContent.includes('Sınava 2 gün kaldı')"));
+    await ara("sayisal yontemler");
+    await bekle("document.querySelectorAll('dialog input[type=radio]').length===1");
+    assert.ok(await evaluate("document.querySelector('dialog input[type=radio]').disabled && document.querySelector('dialog').textContent.includes('Konu haritası henüz hazır değil.')"));
+    await ara("eşleşme yok");
+    await bekle("document.querySelector('dialog').textContent.includes('Aramanla eşleşen ders bulunamadı.')");
+    assert.equal(secenekIstekSayisi(), aramaOncesiIstek);
+    await ara("");
+    await bekle("document.querySelectorAll('dialog input[type=radio]').length===2");
     await evaluate("document.querySelectorAll('dialog input[type=radio]')[1].click()");
     await tikla("Plan Oluştur");
     await bekle(`location.pathname==='${planListesi}/${planId}'`);
@@ -351,8 +379,30 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await ac(`${planListesi}/${planId}`, "dark");
     await bekle(dugme("Konu Tekrarını Tamamla"));
     await tikla("Konu Tekrarını Tamamla");
+    await bekle("document.body.innerText.includes('Henüz Çalışma Kartın Yok')");
+    assert.ok(await evaluate(`!${dugme("Kart Tekrarını Tamamla")}`));
+    assert.ok(await evaluate(`Boolean(${dugme("Bu Adımı Geç")})`));
+    await evaluate("[...document.querySelectorAll('a')].find(e=>e.textContent.trim()==='Kart Oluşturmaya Git').click()");
+    await bekle("location.pathname.endsWith('/calisma-kartlari') && document.querySelector('[aria-label=\"Kart filtreleri\"]')");
+    assert.ok(await evaluate("document.body.innerText.includes('Bugünkü Tekrarlar')"));
+    kartDurumu = "ilgisiz";
+    await ac(`${planListesi}/${planId}`, "dark");
+    await bekle("document.body.innerText.includes('Bu konuya ait çalışma kartı bulunmuyor.')");
+    assert.ok(await evaluate("!document.body.innerText.includes('Kart Oluşturmaya Git')"));
+    await tikla("Bu Adımı Geç");
+    await bekle("document.body.innerText.includes('Tekrar Edilecek Yanlış Soru Yok')");
+    assert.equal(gorevler[1].durum, "atlandi");
+    gorevler[1].durum = "devam_ediyor";
+    gorevler[2].durum = "bekliyor";
+    Object.assign(plan, { tamamlanan: 1, atlanan: 0, ilerlenen: 1, yuzde: 25 });
+    kartDurumu = "dolu";
+    await ac(`${planListesi}/${planId}`, "dark");
     await bekle("document.body.innerText.includes('Büyüme hızını nasıl gösteririz?')");
     assert.ok(await evaluate("!document.body.innerText.includes('İlgisiz kart')"));
+    assert.equal(await evaluate("Boolean(document.querySelector('[aria-label=\"Kart filtreleri\"]'))"), false);
+    await tikla("Sonraki");
+    await bekle("document.body.innerText.includes('İkinci çalışma kartı')");
+    await tikla("Önceki");
     await evaluate("document.querySelector('[aria-label=\"Konu Filtresi, Tüm Alt Konular\"]').click()");
     const bosAltKonu = "[...document.querySelectorAll('[role=option]')].find(e=>e.textContent.includes('Zaman ve alan karmaşıklığı'))";
     await bekle(bosAltKonu);
@@ -369,17 +419,42 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await bekle("document.body.innerText.includes('Bu konuya ait tekrar edilmesi gereken yanlış sorun bulunmuyor.')");
     await tikla("Sonraki Adıma Geç");
     await bekle(dugme("Testi Oluştur"));
+    assert.ok(await evaluate("document.body.innerText.includes('Bilgini Test Et') && document.body.innerText.includes('Zorluk Seviyesi')"));
     assert.equal(istekler.filter(i => i.path.endsWith("/test") && i.method === "POST").length, 0);
     await tikla("Testi Oluştur");
     await bekle("location.pathname.endsWith('/coz')");
     await tikla("Testi Bitir");
     await tikla("Testi Bitir", "document.querySelector('[role=dialog]')");
-    await bekle(`location.pathname==='${planListesi}/${planId}' && document.body.innerText.includes('Tebrikler! Çalışma planını tamamladın.')`);
+    await bekle(`location.pathname==='${planListesi}/${planId}'`);
     await bekle("document.body.innerText.includes('Cevapları İncele (20 Soru)')");
     assert.ok(await evaluate("document.body.innerText.includes('3 tamamlanan · 1 atlanan')"));
+    assert.equal(await evaluate("document.querySelector('#tamamlama-basligi')"), null);
+    const bitirDugmesi = dugme("Çalışmayı Bitir");
+    assert.ok(await evaluate(`Boolean([...document.querySelectorAll('h2')].find(e=>e.textContent.includes('Cevapları İncele')).compareDocumentPosition(${bitirDugmesi}) & Node.DOCUMENT_POSITION_FOLLOWING)`));
+    await evaluate("[...document.querySelectorAll('button[aria-expanded]')].find(e=>e.textContent.includes('Soru metni 20')).click()");
+    await bekle("document.body.innerText.includes('Soru için kayıtlı açıklama.')");
+    const yazmaSayisi = () => istekler.filter(i => i.method !== "GET").length;
+    const yazilan = yazmaSayisi();
+    await evaluate(`(() => { const e = ${bitirDugmesi}; e.click(); e.click(); })()`);
+    await bekle("document.querySelector('#tamamlama-basligi') && document.body.innerText.includes('İlk hâkimiyet değerlendirmen tamamlandı.')");
+    assert.ok(await evaluate("document.body.innerText.includes('Henüz Veri Yok') && document.body.innerText.includes('%0')"));
+    assert.equal(await evaluate("document.querySelectorAll('main a, main button').length"), 1);
+    assert.equal(await evaluate("document.querySelectorAll('main [aria-label=\"Çalışma adımları\"]').length"), 0);
+    assert.equal(await evaluate("[...document.querySelectorAll('main li')].filter(e=>e.textContent.includes('Atlandı')).length"), 1);
+    for (const [ilk, son, metin] of [[35, 65, "+30 Puan Gelişim"], [65, 35, "-30 Puan Düşüş"], [65, 65, "Hâkimiyet seviyen değişmedi."]]) {
+        Object.assign(plan, { hakimiyet: ilk, bitisHakimiyeti: son });
+        await ac(`${planListesi}/${planId}?gorunum=tamamlandi`, "light");
+        await bekle(`document.body.innerText.includes(${JSON.stringify(metin)})`);
+        assert.equal(await evaluate("document.querySelectorAll('main [role=progressbar]').length"), 2);
+        assert.equal(await evaluate("document.activeElement.id"), "tamamlama-basligi");
+    }
+    assert.equal(yazmaSayisi(), yazilan);
     await tasmiyor();
-    await tikla("Yeni Çalışma Planı Oluştur");
-    await bekle("document.querySelector('dialog[open]')");
+    await evaluate("document.querySelector('main a').click()");
+    await bekle(`location.pathname==='${planListesi}' && document.body.innerText.includes('Büyüme Analizi')`);
+    await evaluate("document.querySelector('main a').click()");
+    await bekle(dugme("Çalışmayı Bitir"));
+    assert.equal(yazmaSayisi(), yazilan);
     assert.deepEqual(hatalar, []);
     console.log(JSON.stringify({ sonuc: "başarılı", senaryolar: ["Konular ve Hazır sayfası", "hâkimiyet ve ön değerlendirme", "klavye, temalar, mobil ve uzun konu listesi", "ders seçimi ve odak", "yenileme sonrası plan", "kayıtlı özet", "kart kapsamı, yıldızlama ve değerlendirme", "yanlış adımını atlama", "20 soruluk testten otomatik dönüş ve sonuç"], istekSayisi: istekler.length, masaustu, mobil, hazirMasaustu }));
 } finally {
