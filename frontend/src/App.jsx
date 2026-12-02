@@ -1,6 +1,7 @@
 import SifreSifirla from "./pages/SifreSifirla.jsx";
 import EpostaDogrula from "./pages/EpostaDogrula.jsx";
 import KayitDogrulama, { DogrulamaBekleniyor } from "./pages/KayitDogrulama.jsx";
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import Giris from "./pages/Giris.jsx";
@@ -13,7 +14,6 @@ import KorumaliRoute from "./components/KorumaliRoute.jsx";
 import KontrolPaneli from "./pages/KontrolPaneli.jsx";
 import Derslerim from "./pages/Derslerim.jsx";
 import CalismaPlani from "./pages/CalismaPlani.jsx";
-import Ilerleme from "./pages/Ilerleme.jsx";
 import Profil from "./pages/Profil.jsx";
 import Yanlislarim from "./pages/Yanlislarim.jsx";
 import Sinavlarim from "./pages/Sinavlarim.jsx";
@@ -34,6 +34,9 @@ import DersDuzenle from "./pages/DersDuzenle.jsx";
 
 import DersAdimScroll from "./components/DersAdimScroll.jsx";
 import DersDetayLayout from "./components/DersDetayLayout.jsx";
+
+const Ilerleme = lazy(() => import("./pages/Ilerleme.jsx"));
+
 function App() {
     return (
         <BrowserRouter>
@@ -70,7 +73,7 @@ function App() {
                             <Route path="calisma-plani/:planId" element={<CalismaPlani />} />
                             <Route path="yanlislarim" element={<Yanlislarim />} />
                             <Route path="sinavlarim" element={<Sinavlarim />} />
-                            <Route path="ilerleme" element={<Ilerleme />} />
+                            <Route path="ilerleme" element={<Suspense fallback={<p role="status">İlerleme yükleniyor…</p>}><Ilerleme /></Suspense>} />
                             <Route path="profil" element={<Profil />} />
                         </Route>
 

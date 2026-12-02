@@ -16,6 +16,7 @@ import calismaKartiRoutes from "./routes/calismaKartiRoutes.js";
 import yanlislarRoutes from "./routes/yanlislarRoutes.js";
 import sinavRoutes from "./routes/sinavRoutes.js";
 import calismaPlaniRoutes from "./routes/calismaPlaniRoutes.js";
+import ilerlemeRoutes from "./routes/ilerlemeRoutes.js";
 
 import { zamanlanmisTemizlikleriCalistir } from "./services/geciciDersTemizlemeService.js";
 import { baslangicIslemleriniKurtar } from "./services/baslangicKurtarmaService.js";
@@ -48,6 +49,7 @@ app.use("/dersler", testRoutes);
 app.use("/dersler", calismaKartiRoutes);
 app.use("/materyaller", materyalRoutes);
 app.use("/yanlislarim", yanlislarRoutes);
+app.use("/ilerleme", ilerlemeRoutes);
 app.use("/calisma-planlari", calismaPlaniRoutes, (hata, _req, res, next) => {
     if (!hata.status || hata.status >= 500 || res.headersSent) return next(hata);
     return res.status(hata.status).json({ hata: "Çalışma planı isteği geçersiz." });
