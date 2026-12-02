@@ -45,12 +45,14 @@ async function hedefDersiDogrula(kullaniciId, dersId, session) {
 }
 
 // Ders kimlikleri, çağıran servisin sahiplik kontrollü ders sorgusundan gelir.
-export async function derslerinSinavlariniGetir(kullaniciId, dersIds, tarihten) {
-    return dersIds.length ? Sinav.find({
+export async function derslerinSinavlariniGetir(kullaniciId, dersIds, tarihten, { alanlar } = {}) {
+    if (!dersIds.length) return [];
+    const sorgu = Sinav.find({
         kullaniciId,
         dersId: { $in: dersIds },
         ...(tarihten && { tarih: { $gte: tarihten } }),
-    }).sort({ tarih: 1, _id: 1 }).lean() : [];
+    }).sort({ tarih: 1, _id: 1 });
+    return (alanlar ? sorgu.select(alanlar) : sorgu).lean();
 }
 
 export async function sinavlariGetir(kullaniciId, { tarihten } = {}) {

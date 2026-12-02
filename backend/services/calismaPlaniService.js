@@ -436,6 +436,30 @@ export async function planGetir(kullaniciId, planId, simdi = new Date()) {
     return planDetayiniSun(plan, kaynak, simdi);
 }
 
+const hedefHaritadaVarMi = (plan, harita) => anaPlan(plan)
+    ? harita?.anaKonular.some(ana => ana.konuId === plan.konuId)
+    : altKonular(harita).some(alt => alt.konuId === plan.konuId);
+
+export function aktifPlanOzetiniSec(planlar, hazirHaritalar, bugun) {
+    const uygunHaritalar = new Map();
+    for (const plan of planlar) {
+        if (plan.gun !== bugun || aktifGun(plan) !== bugun) continue;
+        const dersId = String(plan.dersId);
+        if (!uygunHaritalar.has(dersId)) {
+            uygunHaritalar.set(dersId, { anaKonular: uygunAnaKonular(hazirHaritalar.get(dersId)) });
+        }
+        const gorevler = plan.gorevler ?? [];
+        const ilerleme = planIlerlemesiniHesapla(gorevler, anaPlan(plan));
+        if (ilerleme.durum === "tamamlandi" || !gorevler.some(gorev => !gorev.kullanilamaz && !sonDurum(gorev)) ||
+            !hedefHaritadaVarMi(plan, uygunHaritalar.get(dersId))) continue;
+        return {
+            _id: plan._id, dersId: plan.dersId, konuAdi: plan.konuAdi, yuzde: ilerleme.yuzde, durum: ilerleme.durum,
+            gorevler: gorevler.map(({ _id, tur, durum, kullanilamaz }) => ({ _id, tur, durum, kullanilamaz })),
+        };
+    }
+    return null;
+}
+
 export async function planlariListele(kullaniciId) {
     const bugun = planGunu();
     const planlar = await GunlukPlan.find({ kullaniciId }).sort({ gun: -1, _id: -1 });
@@ -452,9 +476,7 @@ export async function planlariListele(kullaniciId) {
     return planlar.filter(plan => dersMap.has(String(plan.dersId))).map(plan => {
         const ders = dersMap.get(String(plan.dersId));
         const harita = haritaMap.get(String(plan.dersId));
-        const konuVar = aktifGun(plan) !== bugun || (anaPlan(plan)
-            ? harita?.anaKonular.some(ana => ana.konuId === plan.konuId)
-            : altKonular(harita).some(alt => alt.konuId === plan.konuId));
+        const konuVar = aktifGun(plan) !== bugun || hedefHaritadaVarMi(plan, harita);
         return sun(plan, ders, bugun, Boolean(ders.materyallerOnaylandi && konuVar));
     });
 }

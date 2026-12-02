@@ -86,8 +86,8 @@ function Ilerleme({ plan, isDark, detay = false }) {
     </div>;
 }
 
-function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
-    const dialogRef = usePlanDialog(tetikleyici);
+function DersSecimiModal({ isDark, tetikleyici, yedekTetikleyici, onKapat, onOlustur }) {
+    const dialogRef = usePlanDialog(tetikleyici, yedekTetikleyici);
     const islem = useRef(false);
     const baslik = useId();
     const aciklama = useId();
@@ -485,7 +485,7 @@ function PlanIcerigi({ planId, isDark }) {
     const [hata, setHata] = useState("");
     const [deneme, setDeneme] = useState(0);
     const [bekleyen, setBekleyen] = useState(false);
-    const [modal, setModal] = useState(null);
+    const [modal, setModal] = useState(() => !planId && state?.planOlustur === true ? {} : null);
     const [silmeModal, setSilmeModal] = useState(null);
     const [silmeMesaji, setSilmeMesaji] = useState("");
     const [adim, setAdim] = useState(null);
@@ -584,7 +584,7 @@ function PlanIcerigi({ planId, isDark }) {
                     className={`${dugmeBoyutu} grow border border-rose-500/40 hover:border-rose-500 hover:bg-rose-500/10 sm:grow-0 ${isDark ? "text-rose-300" : "text-rose-700"}`}>
                     <TrashIcon className="size-4" aria-hidden="true" /> Planları Sil
                 </button>
-                <button type="button" ref={olusturRef} className={`${birincil} grow sm:grow-0`} onClick={event => setModal(event.currentTarget)}>
+                <button type="button" ref={olusturRef} className={`${birincil} grow sm:grow-0`} onClick={event => setModal({ tetikleyici: event.currentTarget })}>
                     <PlusIcon className="size-4" aria-hidden="true" /> Çalışma Planı Oluştur
                 </button>
             </div>}
@@ -699,7 +699,7 @@ function PlanIcerigi({ planId, isDark }) {
             </section>}
             {(!ana || (seciliGorev?.tur === "adaptif" && !seciliGorev.tamamlayanKayitId)) && bitir}
         </>}
-        {modal && <DersSecimiModal isDark={isDark} tetikleyici={modal} onKapat={() => setModal(null)} onOlustur={plan => {
+        {modal && <DersSecimiModal isDark={isDark} tetikleyici={modal.tetikleyici} yedekTetikleyici={olusturRef} onKapat={() => setModal(null)} onOlustur={plan => {
             setModal(null);
             navigate(calismaPlaniYolu(plan._id));
         }} />}

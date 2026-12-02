@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import {
     AcademicCapIcon,
     ArrowPathIcon,
@@ -312,16 +312,16 @@ function planOzetiniOlustur(dersId, girdi) {
     return planOzetIstekleri.get(anahtar);
 }
 
-function DersOzetIcerigi({ planGorevi }) {
+function DersOzetIcerigi({ planGorevi, ilkSecim }) {
     const { isDark, ders } = useOutletContext();
     const { dersId } = useParams();
     const navigate = useNavigate();
     const planKonuId = planGorevi?.plan.konuId;
     const planAktif = planGorevi?.gorev.durum === "devam_ediyor";
-    const [tur, setTur] = useState(planKonuId ? "konu" : "tum_ders");
-    const [uzunluk, setUzunluk] = useState(planKonuId ? "kisa" : "orta");
-    const [materyalId, setMateryalId] = useState("");
-    const [konuId, setKonuId] = useState(planKonuId || "");
+    const [tur, setTur] = useState(planKonuId ? "konu" : ilkSecim?.tur ?? "tum_ders");
+    const [uzunluk, setUzunluk] = useState(planKonuId ? "kisa" : ilkSecim?.uzunluk ?? "orta");
+    const [materyalId, setMateryalId] = useState(ilkSecim?.materyalId ?? "");
+    const [konuId, setKonuId] = useState(planKonuId || ilkSecim?.konuId || "");
     const [materyaller, setMateryaller] = useState([]);
     const [konuHaritasi, setKonuHaritasi] = useState(null);
     const [materyalHatasi, setMateryalHatasi] = useState("");
@@ -418,6 +418,7 @@ function DersOzetIcerigi({ planGorevi }) {
     }, [dersId]);
 
     useEffect(() => {
+        if (seceneklerYukleniyor) return;
         if (kullanilabilirMateryaller.length === 0) {
             setMateryalId("");
             return;
@@ -425,10 +426,10 @@ function DersOzetIcerigi({ planGorevi }) {
         if (!kullanilabilirMateryaller.some((materyal) => String(materyal._id) === materyalId)) {
             setMateryalId(String(kullanilabilirMateryaller[0]._id));
         }
-    }, [kullanilabilirMateryaller, materyalId]);
+    }, [kullanilabilirMateryaller, materyalId, seceneklerYukleniyor]);
 
     useEffect(() => {
-        if (planKonuId) return;
+        if (planKonuId || seceneklerYukleniyor) return;
         if (konuSecenekleri.length === 0) {
             setKonuId("");
             return;
@@ -436,7 +437,7 @@ function DersOzetIcerigi({ planGorevi }) {
         if (!konuSecenekleri.some((konu) => konu.konuId === konuId)) {
             setKonuId(konuSecenekleri[0].konuId);
         }
-    }, [konuId, konuSecenekleri, planKonuId]);
+    }, [konuId, konuSecenekleri, planKonuId, seceneklerYukleniyor]);
 
     useEffect(() => {
         const istekSirasi = ++kayitliIstekSirasiRef.current;
@@ -817,8 +818,10 @@ function DersOzetIcerigi({ planGorevi }) {
 
 export default function DersOzet() {
     const { dersId } = useParams();
+    const { state } = useLocation();
+    const ilkSecim = ozetGirdisiOlustur(state?.ozetSecimi ?? {});
     const gorev = usePlanGorevi("ozet", dersId);
     if (gorev?.yukleniyor) return <p role="status">Çalışma planı görevi yükleniyor…</p>;
     if (gorev?.hata) return <p role="alert">{gorev.hata}</p>;
-    return <DersOzetIcerigi key={gorev?.anahtar ?? dersId} planGorevi={gorev} />;
+    return <DersOzetIcerigi key={gorev?.anahtar ?? (ozetSecimAnahtari(dersId, ilkSecim) || dersId)} planGorevi={gorev} ilkSecim={ilkSecim} />;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useLocation, useOutletContext } from "react-router-dom";
 import {
     ArrowRightIcon, CalendarDaysIcon, CalendarIcon, CheckCircleIcon, ClipboardDocumentListIcon,
     ClockIcon, EllipsisVerticalIcon, InformationCircleIcon, MagnifyingGlassIcon, PencilSquareIcon, PlusIcon, TrashIcon,
@@ -106,13 +106,14 @@ function SinavKarti({ sinav, ders, bugun, isDark, onIslem }) {
 
 export default function Sinavlarim() {
     const { isDark } = useOutletContext();
+    const { state } = useLocation();
     const [veri, setVeri] = useState(bosVeri);
     const [yukleme, setYukleme] = useState({ durum: "yukleniyor", deneme: 0 });
     const [bugun, setBugun] = useState(istanbulGunu);
     const [takvimSecimi, setTakvimSecimi] = useState(null);
     const [sekme, setSekme] = useState("yaklasan");
     const [filtre, setFiltre] = useState(bosFiltre);
-    const [modal, setModal] = useState(null);
+    const [modal, setModal] = useState(() => state?.sinavOlustur === true ? { tur: "yeni" } : null);
     const [bildirim, setBildirim] = useState("");
     const yeniDugmesi = useRef(null);
     const tema = isDark ? "koyu" : "acik";
@@ -241,7 +242,7 @@ export default function Sinavlarim() {
             </div>
         </>}
 
-        {modal && (modal.tur === "sil" ? <SinavSilModal tema={tema} dersAdi={dersler.get(modal.sinav.dersId)?.dersAdi}
+        {hazir && dersVar && modal && (modal.tur === "sil" ? <SinavSilModal tema={tema} dersAdi={dersler.get(modal.sinav.dersId)?.dersAdi}
             onKapat={() => setModal(null)} onSil={sil} tetikleyici={modal.tetikleyici} yedekOdak={yeniDugmesi} /> :
             <SinavFormModal tema={tema} sinav={modal.sinav} dersler={veri.dersler} bugun={bugun} sinavGunleri={sinavGunleri}
                 onKapat={() => setModal(null)} onKaydet={kaydet} tetikleyici={modal.tetikleyici} yedekOdak={yeniDugmesi} />)}

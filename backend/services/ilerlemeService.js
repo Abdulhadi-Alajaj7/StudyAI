@@ -104,7 +104,7 @@ async function tamamlananPlanlariSay(kullaniciId, dersIds) {
     return sayi;
 }
 
-async function konuAnaliziniGetir(kullaniciId, dersIds) {
+export async function konuAnaliziniGetir(kullaniciId, dersIds) {
     const haritalar = dersIds.length ? await KonuHaritasi.find({ kullaniciId, dersId: { $in: dersIds }, durum: "hazir" })
         .select(haritaAlanlari).lean() : [];
     const altKonular = await haritalardanKonuHakimiyetleriniGetir(kullaniciId, haritalar);
