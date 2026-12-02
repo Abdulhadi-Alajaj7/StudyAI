@@ -678,7 +678,9 @@ export const geminiIleTestSorulariUret = async ({
         `Tam ${soruSayisi} soru üret.`,
         `Konular: ${JSON.stringify(izinliKonuIds)}`,
         kesinKonuDagilimi
-            ? `Kesin konu ve zorluk kotaları: ${JSON.stringify(kesinKonuDagilimi)}. Her soruyu kendi konu ve zorluk kotasına yaz. Her soru için yalnızca o konuya bağlı en az bir kaynak referansı ver.`
+            ? `Kesin konu ve zorluk kotaları: ${JSON.stringify(kesinKonuDagilimi)}. Her soruyu kendi konu ve zorluk kotasına yaz. ${konuEslesmeleriZorunlu
+                ? "Her soru için yalnızca o konuya bağlı en az bir kaynak referansı ver."
+                : "Her soru için ilgili alt konuyu metniyle destekleyen en az bir kaynak referansı ver. Bir kotayı verilen metinle karşılayamıyorsan ilgisiz veya uydurma soruyla doldurma."}`
             : `${kurallar.esit ? "Kesin konu kotaları" : "En az konu kotaları"}: ${JSON.stringify(kurallar.konuIds.map((konuId) => ({ konuId, adet: kurallar.konuAdedi })))}`,
         `Zorluk kotaları: ${JSON.stringify(zorlukDagilimi)}`,
         "<KAYNAK_ICERIGI>",
@@ -702,7 +704,9 @@ export const geminiIleTestSorulariUret = async ({
     });
     let sorular;
     try {
-        sorular = testSorulariniDogrula(sonuc.veri, { soruSayisi, kaynaklar: secilenKaynaklar, izinliKonuIds, kesinKonuDagilimi });
+        sorular = testSorulariniDogrula(sonuc.veri, {
+            soruSayisi, kaynaklar: secilenKaynaklar, izinliKonuIds, kesinKonuDagilimi, konuEslesmeleriZorunlu,
+        });
     } catch (hata) {
         hata.tanilama = { ...sonuc.tanilama, ...hata.tanilama, apiCagriSayisi: apiCagriButcesi.kullanilan };
         throw hata;

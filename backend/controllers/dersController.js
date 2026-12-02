@@ -10,6 +10,8 @@ import DersOzeti from "../models/DersOzeti.js";
 import Test from "../models/Test.js";
 import CalismaKarti from "../models/CalismaKarti.js";
 import Sinav from "../models/Sinav.js";
+import GunlukPlan from "../models/GunlukPlan.js";
+import { mevcutDersFiltresi } from "../utils/mevcutDersFiltresi.js";
 import { guvenliDosyaSil } from "../utils/dosyaIslemleri.js";
 import { dersAdiAnahtariniOlustur, dersBilgileriniDogrula, DERS_ADI_CAKISMA_MESAJI } from "../utils/dersDogrulama.js";
 import { dersKartiIstatistikleriniGetir } from "../services/dersKartiIstatistikService.js";
@@ -65,11 +67,7 @@ export const dersOlustur = async (req, res) => {
 ========================= */
 export const dersleriGetir = async (req, res) => {
   try {
-    const dersler = await Ders.find({
-      kullaniciId: req.user._id,
-      materyallerOnaylandi: true,
-      temizleniyor: { $ne: true },
-    })
+    const dersler = await Ders.find(mevcutDersFiltresi(req.user._id))
       .sort({ createdAt: -1 })
       .lean();
 
@@ -368,6 +366,7 @@ export const dersSil = async (req, res) => {
       }),
       CalismaKarti.deleteMany({ dersId: kilitliDers._id, kullaniciId: req.user._id }),
       Sinav.deleteMany({ dersId: kilitliDers._id, kullaniciId: req.user._id }),
+      GunlukPlan.deleteMany({ dersId: kilitliDers._id, kullaniciId: req.user._id }),
       Test.deleteMany({
         dersId: kilitliDers._id,
         kullaniciId: req.user._id,

@@ -60,7 +60,7 @@ const altKonulardanOneriGetir = (altKonular, analiz) => {
     return secilen ? { ...secilen, ...kurallar[secilen.hakimiyet.durum] } : null;
 };
 
-export const adaptifTestOlustur = async ({ dersId, kullaniciId, konuId: hedefKonuId, planGorevId }) => {
+export const adaptifTestOlustur = async ({ dersId, kullaniciId, konuId: hedefKonuId, planGorevId, planTestiniKaydet }) => {
     const oneri = await adaptifTestOnerisiniGetir({ dersId, kullaniciId, konuId: hedefKonuId });
     if (!oneri) {
         throw new TestSistemiHatasi("Adaptif test için hazır konu haritasında uygun bir alt konu bulunamadı.", {
@@ -69,5 +69,5 @@ export const adaptifTestOlustur = async ({ dersId, kullaniciId, konuId: hedefKon
     }
     const { konuId, zorluk, soruSayisi } = oneri;
     return testOlustur({ dersId, kullaniciId, kapsamTuru: "konu", konuId, zorluk, soruSayisi, kaynak: "adaptif",
-        ...(planGorevId ? { planGorevId } : {}) });
+        ...(planGorevId ? { planGorevId, planTestiniKaydet } : {}) });
 };

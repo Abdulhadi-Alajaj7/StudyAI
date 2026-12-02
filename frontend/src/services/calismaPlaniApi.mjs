@@ -8,6 +8,7 @@ const veri = istek => istek.then(yanit => yanit.data);
 
 export const calismaPlaniApi = {
     listele: signal => veri(api.get(temel, ayarlar(signal))),
+    tumunuSil: () => veri(api.delete(temel, ayarlar())),
     getir: (id, signal) => veri(api.get(yol(id), ayarlar(signal))),
     dersSecenekleri: signal => veri(api.get(`${temel}/ders-secenekleri`, ayarlar(signal))),
     olustur: dersId => veri(api.post(temel, { dersId }, ayarlar())),

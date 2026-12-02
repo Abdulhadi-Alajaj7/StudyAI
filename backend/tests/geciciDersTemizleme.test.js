@@ -203,6 +203,11 @@ mock.module("../models/Sinav.js", {
         }
     }
 });
+const planSilme = mock.fn(async filtre => {
+    assert.ok(filtre.dersId);
+    assert.ok(filtre.kullaniciId);
+});
+mock.module("../models/GunlukPlan.js", { defaultExport: { deleteMany: planSilme } });
 mock.module("../utils/dosyaIslemleri.js", {
     namedExports: {
         async guvenliDosyaSil(dosyaYolu) {
@@ -268,6 +273,7 @@ const temizlikCalistir = (simdi = temelZaman) => {
 };
 
 beforeEach(() => {
+    planSilme.mock.resetCalls();
     dersler = [];
     materyaller = [];
     metinParcalari = [];
@@ -360,7 +366,7 @@ test("kullanıcı silme niyeti olan onaylanmış dersin süresi dolan lease'i ku
 });
 
 test("iki instance onaylanmış kullanıcı silmesini eşzamanlı sahiplenemez", async () => {
-    dersEkle({
+    const silinecekDers = dersEkle({
         onaylandi: true,
         temizleniyor: true,
         silmeNiyeti: "kullanici",
@@ -386,6 +392,9 @@ test("iki instance onaylanmış kullanıcı silmesini eşzamanlı sahiplenemez",
         1
     );
     assert.equal(dersler.length, 0);
+    assert.deepEqual(planSilme.mock.calls.map(cagri => cagri.arguments[0]), [
+        { dersId: silinecekDers._id, kullaniciId },
+    ]);
 });
 
 test("onaylanmış kullanıcı silmesi hata sonrası yeniden başlatmada tamamlanır ve diğer derse dokunmaz", async () => {

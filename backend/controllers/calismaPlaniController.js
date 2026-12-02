@@ -1,6 +1,6 @@
 import {
     gorevBaslat, gorevTamamlanmasiniKontrolEt, gorevYanlislariniGetir, PlanHatasi, planDersleriniGetir, planGetir, planlariListele,
-    planOlustur, planTestBaslat, planTestOnerisi, planYenile,
+    planOlustur, planTestBaslat, planTestOnerisi, planYenile, tumPlanlariSil,
 } from "../services/calismaPlaniService.js";
 
 const islem = fn => async (req, res) => {
@@ -18,6 +18,10 @@ const islem = fn => async (req, res) => {
 };
 
 export const listele = islem(async kullaniciId => ({ planlar: await planlariListele(kullaniciId) }));
+export const tumunuSil = islem(async kullaniciId => {
+    await tumPlanlariSil(kullaniciId);
+    return { basarili: true, mesaj: "Tüm çalışma planları silindi." };
+});
 export const uygunDersler = islem(async kullaniciId => ({ dersler: await planDersleriniGetir(kullaniciId) }));
 export const dersSecenekleri = islem(async kullaniciId => ({
     dersler: await planDersleriniGetir(kullaniciId, undefined, { tumDersler: true }),

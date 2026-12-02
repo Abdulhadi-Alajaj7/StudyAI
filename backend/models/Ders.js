@@ -118,6 +118,7 @@ const dersSchema = new mongoose.Schema(
             default: false,
         },
         sinavYazimToken: { type: mongoose.Schema.Types.ObjectId, select: false },
+        calismaPlaniYazimToken: { type: mongoose.Schema.Types.ObjectId, select: false },
         silmeNiyeti: {
             type: String,
             enum: ["kullanici"],

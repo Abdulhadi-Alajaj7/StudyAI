@@ -11,6 +11,12 @@ export function planGorevBaglantisiniOku(search) {
 
 export const planGorevSorgusu = (plan, gorev) => `?${new URLSearchParams({ plan, gorev })}`;
 
+export function testPlanSorgusu(test, baglanti) {
+    if (!baglanti || !test?.planGorevId || test.planGorevId !== baglanti.gorev ||
+        (test.calismaPlaniId && test.calismaPlaniId !== baglanti.plan)) return "";
+    return planGorevSorgusu(baglanti.plan, baglanti.gorev);
+}
+
 export function bagliPlanYolu(test, sonuc = false) {
     if (!gecerliDersKimligiMi(test?.calismaPlaniId) || !gecerliDersKimligiMi(test?.planGorevId)) return null;
     const sorgu = sonuc ? `?${new URLSearchParams({ adim: test.planGorevId })}` : "";

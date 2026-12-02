@@ -42,7 +42,9 @@ const metin = (deger, sinir, kod = "EKSIK_ALAN") => {
     return deger.trim();
 };
 
-export const testSorulariniDogrula = (veri, { soruSayisi, kaynaklar = [], izinliKonuIds = [], kesinKonuDagilimi }) => {
+export const testSorulariniDogrula = (veri, {
+    soruSayisi, kaynaklar = [], izinliKonuIds = [], kesinKonuDagilimi, konuEslesmeleriZorunlu = true,
+}) => {
     if (!Array.isArray(veri?.sorular) || veri.sorular.length !== soruSayisi) {
         throw new TestDogrulamaHatasi("SORU_SAYISI", `Yapay zekâ istenen ${soruSayisi} soruyu döndürmedi. Lütfen yeniden deneyin.`);
     }
@@ -69,7 +71,8 @@ export const testSorulariniDogrula = (veri, { soruSayisi, kaynaklar = [], izinli
             const kota = kotalar.get(konu?.konuId);
             if (!kota || kota.zorluk !== ham.zorluk || kota.adet < 1) throw new TestDogrulamaHatasi("KESIN_KONU_ZORLUK_KOTASI");
             if (!referanslar.length || referanslar.length !== hamReferanslar.length ||
-                referanslar.some(ref => !kaynakKonuKimlikleriniGetir(kaynakHaritasi.get(ref)).includes(konu.konuId))) {
+                (konuEslesmeleriZorunlu && referanslar.some(ref =>
+                    !kaynakKonuKimlikleriniGetir(kaynakHaritasi.get(ref)).includes(konu.konuId)))) {
                 throw new TestDogrulamaHatasi("KONU_KAYNAGI");
             }
             const anahtar = soruMetni.replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");

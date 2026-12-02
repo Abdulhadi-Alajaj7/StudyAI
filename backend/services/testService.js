@@ -78,10 +78,14 @@ const testBulunamadiHatasi = () => new TestSistemiHatasi(
     { status: 404, kod: "TEST_BULUNAMADI" }
 );
 
-const uygunIcerikBulunamadiHatasi = (mesaj) => new TestSistemiHatasi(
-    mesaj || "İstenen sayıda güvenilir soru üretmek için yeterli işlenmiş içerik bulunamadı.",
-    { status: 422, kod: "YETERSIZ_TEST_ICERIGI" }
-);
+const uygunIcerikBulunamadiHatasi = (mesaj, kaynakHazirlamaAltKodu) => {
+    const hata = new TestSistemiHatasi(
+        mesaj || "İstenen sayıda güvenilir soru üretmek için yeterli işlenmiş içerik bulunamadı.",
+        { status: 422, kod: "YETERSIZ_TEST_ICERIGI" }
+    );
+    hata.tanilama = { kaynakHazirlamaAltKodu, apiCagriSayisi: 0 };
+    return hata;
+};
 
 export const zorlukDagiliminiOlustur = (zorluk, soruSayisi) => {
     if (zorluk !== "karisik") return { [zorluk]: soruSayisi };
@@ -121,6 +125,7 @@ const dagitimKonulariniGetir = (harita) => (harita?.anaKonular || []).flatMap(
             konuId: altKonu.konuId,
             baslik: altKonu.baslik,
             aciklama: altKonu.aciklama || "",
+            sira: altKonu.sira,
             konuTuru: "alt",
             kaynakMateryalIds: (altKonu.kaynakMateryalIds || []).length > 0
                 ? altKonu.kaynakMateryalIds
@@ -235,7 +240,7 @@ const hedefiDogrula = async ({
         }
         if (materyal.durum !== "hazir" || !materyal.aktifIslemeId) {
             throw uygunIcerikBulunamadiHatasi(
-                "Seçilen materyal henüz işlenmemiş veya test üretmeye hazır değil."
+                "Seçilen materyal henüz işlenmemiş veya test üretmeye hazır değil.", "HAZIR_MATERYAL_YOK"
             );
         }
         return { materyal, konu: null, harita };
@@ -352,14 +357,18 @@ const kaynaklariHazirla = async ({
         dersId,
         materyalIds: kapsamMateryalIds(kapsamTuru, hedef),
     }, deps.MateryalModel);
-    if (materyaller.length === 0) throw uygunIcerikBulunamadiHatasi();
+    if (materyaller.length === 0) throw uygunIcerikBulunamadiHatasi(undefined, "HAZIR_MATERYAL_YOK");
 
     const tumParcalar = await aktifParcalariGetir({
         kullaniciId,
         dersId,
         materyaller,
     }, deps.MetinParcasiModel);
-    if (tumParcalar.length === 0) throw uygunIcerikBulunamadiHatasi();
+    if (tumParcalar.length === 0) throw uygunIcerikBulunamadiHatasi(undefined, "AKTIF_METIN_PARCASI_YOK");
+    const icerikliParca = parca => typeof parca.icerik === "string" && Boolean(parca.icerik.trim());
+    if (!tumParcalar.some(icerikliParca)) {
+        throw uygunIcerikBulunamadiHatasi("Seçilen kapsamda işlenmiş kaynak metni bulunamadı.", "KULLANILABILIR_KAYNAK_YOK");
+    }
 
     const tumKonular = konulariDuzlestir(hedef.harita);
     deps.aktifHaritaAtamalari = hedef.harita || null;
@@ -370,18 +379,34 @@ const kaynaklariHazirla = async ({
         : (kapsamTuru === "tum_ders" && hedef.harita
             ? dagitimKonulariniGetir(hedef.harita) : []);
 
-    const planParcalari = new Map();
+    const konuParcalari = new Map();
+    let ortakParcalar = [];
+    if (yeniAtamalar && konular.length) {
+        for (const konu of konular) {
+            konuParcalari.set(konu, konuIcinParcalariSec({ konu, materyaller, tumParcalar }, deps));
+        }
+    } else {
+        ortakParcalar = kapsamTuru === "konu"
+            ? konuIcinParcalariSec({ konu: hedef.konu, materyaller, tumParcalar }, deps)
+            : tumParcalar;
+    }
+    const kaynakEksigiKodu = yeniAtamalar && konular.length &&
+        [...konuParcalari.values()].every(parcalar => parcalar.length === 0)
+        ? "ALT_KONU_KAYNAK_ESLESMESI_YOK"
+        : "KULLANILABILIR_KAYNAK_YOK";
+
     let kesinKonuDagilimi;
     if (planDagiliminiGetir) {
-        const altlar = hedef.harita.anaKonular.find(ana => ana.konuId === hedef.konu.konuId)?.altKonular ?? [];
-        for (const konu of altlar) {
-            if (typeof konu.konuId !== "string" || !konu.konuId.trim() || !konu.kaynakMateryalIds?.length) continue;
-            const parcalar = konuIcinParcalariSec({ konu, materyaller, tumParcalar }, deps)
-                .filter(parca => String(parca.icerik || "").trim());
-            if (parcalar.length) planParcalari.set(konu.konuId, parcalar);
-        }
-        const uygunlar = altlar.filter(konu => planParcalari.has(konu.konuId)).sort((a, b) => (a.sira ?? 0) - (b.sira ?? 0));
-        if (!uygunlar.length) throw uygunIcerikBulunamadiHatasi();
+        const ortakMateryalIds = new Set(ortakParcalar.filter(icerikliParca).map(parca => kimlikMetni(parca.materyalId)));
+        const altlar = konular.filter(konu => konu.konuTuru === "alt" &&
+            typeof konu.konuId === "string" && Boolean(konu.konuId.trim()));
+        const uygunlar = altlar.filter(konu => yeniAtamalar
+            ? konuParcalari.get(konu).some(icerikliParca)
+            : konu.kaynakMateryalIds.length
+                ? konu.kaynakMateryalIds.some(id => ortakMateryalIds.has(kimlikMetni(id)))
+                : ortakMateryalIds.size > 0);
+        if (!uygunlar.length) throw uygunIcerikBulunamadiHatasi(undefined, kaynakEksigiKodu);
+        uygunlar.sort((a, b) => (a.sira ?? 0) - (b.sira ?? 0));
         kesinKonuDagilimi = planDagiliminiGetir(uygunlar);
         const izinliIds = new Set(kesinKonuDagilimi.map(konu => konu.konuId));
         konular = konular.filter(konu => izinliIds.has(konu.konuId));
@@ -405,13 +430,11 @@ const kaynaklariHazirla = async ({
     }));
 
     let parcaKonulari = [];
-    if ((yeniAtamalar || planDagiliminiGetir) && konular.length) {
+    if (yeniAtamalar && konular.length) {
         // Yalnızca haritada konuya bağlanmış metin parçaları gönderilir.
         const grupButcesi = Math.max(2_000, Math.floor(deps.kaynakButcesi / konular.length));
         for (const konu of konular) {
-            const parcalar = planParcalari.get(konu.konuId) ?? konuIcinParcalariSec({
-                konu, materyaller, tumParcalar,
-            }, deps);
+            const parcalar = konuParcalari.get(konu);
             parcaKonulari.push(...dengeliOzetParcalariniSec(parcalar, grupButcesi)
                 .map((parca) => ({ parca, konu })));
         }
@@ -419,12 +442,7 @@ const kaynaklariHazirla = async ({
         // Eski haritalarda parça-konu eşleştirmesi kayıtlı değil.
         // Embedding çağırmak veya tüm parçaları yanlış konuya etiketlemek
         // yerine kapsamın hazır materyal parçalarını doğrudan Gemini'ye ver.
-        const ilgiliParcalar = kapsamTuru === "konu"
-            ? konuIcinParcalariSec({
-                konu: hedef.konu, materyaller, tumParcalar,
-            }, deps)
-            : tumParcalar;
-        parcaKonulari = dengeliOzetParcalariniSec(ilgiliParcalar, deps.kaynakButcesi)
+        parcaKonulari = dengeliOzetParcalariniSec(ortakParcalar, deps.kaynakButcesi)
             .map((parca) => ({ parca, konu: null }));
     }
     const fizikselParcaGruplari = new Map();
@@ -445,12 +463,13 @@ const kaynaklariHazirla = async ({
     if (!benzersizParcalar.length ||
         !benzersizParcalar.some(({ parca }) => String(parca.icerik || "").trim())) {
         throw uygunIcerikBulunamadiHatasi(
-            "Seçilen kapsamda işlenmiş kaynak metni bulunamadı."
+            "Seçilen kapsamda işlenmiş kaynak metni bulunamadı.",
+            kaynakEksigiKodu
         );
     }
     return {
         materyaller,
-        konuEslesmeleriZorunlu: yeniAtamalar || Boolean(planDagiliminiGetir),
+        konuEslesmeleriZorunlu: yeniAtamalar,
         kesinKonuDagilimi,
         kaynaklar: kaynakKayitlariniOlustur(benzersizParcalar, materyaller),
         konuDagilimi,
@@ -504,6 +523,7 @@ const testOlusturTekIslem = async ({
     planGorevId,
     calismaPlaniId,
     planDagiliminiGetir,
+    planTestiniKaydet,
 }, bagimliliklar = {}) => {
     const sonZaman = Date.now() + 112_000;
     const deps = bagimliliklariGetir(bagimliliklar);
@@ -596,6 +616,7 @@ const testOlusturTekIslem = async ({
             kesinKonuDagilimi,
             kaynaklar: kaynakVerisi.kaynaklar,
             izinliKonuIds: kaynakVerisi.izinliKonuIds,
+            konuEslesmeleriZorunlu: kaynakVerisi.konuEslesmeleriZorunlu,
         });
         asama = "KAYNAK_SURUM_DOGRULAMA";
         if (planDagiliminiGetir) await dersiGetir({ kullaniciId, dersId }, deps.DersModel);
@@ -608,7 +629,7 @@ const testOlusturTekIslem = async ({
         }, deps);
 
         asama = "TEST_KAYDI";
-        const testBelgesi = await deps.TestModel.create({
+        const veri = {
             ...(planDagiliminiGetir ? { _id: planGorevId, calismaPlaniId } : {}),
             kullaniciId,
             dersId,
@@ -628,8 +649,9 @@ const testOlusturTekIslem = async ({
                 process.env.GEMINI_TEST_MODELI ||
                 VARSAYILAN_GEMINI_MODELI,
             durum: "hazirlandi",
-        });
-        if (planDagiliminiGetir) {
+        };
+        const testBelgesi = planTestiniKaydet ? await planTestiniKaydet(veri) : await deps.TestModel.create(veri);
+        if (planDagiliminiGetir && !planTestiniKaydet) {
             try {
                 await dersiGetir({ kullaniciId, dersId }, deps.DersModel);
             } catch (hata) {
@@ -668,7 +690,7 @@ const testOlusturTekIslem = async ({
                 hataKodu: typeof hata?.kod === "string"
                     ? hata.kod
                     : (dogrulamaHatasi ? "GECERSIZ_TEST_VERISI" : "TEST_SISTEMI_SUNUCU_HATASI"),
-                altNeden: hata?.tanilama?.dogrulamaAltKodu || null,
+                altNeden: hata?.tanilama?.dogrulamaAltKodu || hata?.tanilama?.kaynakHazirlamaAltKodu || null,
             });
         } catch {
             // Terminal izleme, asıl HTTP hata davranışını değiştirmemelidir.

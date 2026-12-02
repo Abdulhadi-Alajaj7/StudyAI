@@ -16,7 +16,7 @@ import { useLocation, useNavigate, useOutletContext, useParams } from "react-rou
 
 import testlerApi from "../services/testlerApi.mjs";
 import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
-import { bagliPlanYolu, planGorevBaglantisiniOku, planGorevSorgusu } from "../utils/calismaPlaniYollari.mjs";
+import { bagliPlanYolu, planGorevBaglantisiniOku, testPlanSorgusu } from "../utils/calismaPlaniYollari.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { testKayitKuyruguOlustur } from "../utils/testKayitKuyrugu.mjs";
 import {
@@ -24,6 +24,7 @@ import {
     testCozumOzetiniGetir,
     testHedefBilgisi,
     testKapsamEtiketi,
+    testCozmeYolu,
     testSonucYolu,
     testZorlukEtiketi,
 } from "../utils/testlerYardimcilari.mjs";
@@ -46,8 +47,6 @@ function TestCoz() {
     const { dersId, testId } = useParams();
     const navigate = useNavigate();
     const { search } = useLocation();
-    const planBaglantisi = planGorevBaglantisiniOku(search);
-    const planSorgusu = planBaglantisi ? planGorevSorgusu(planBaglantisi.plan, planBaglantisi.gorev) : "";
     const istekAnahtari = `${dersId}:${testId}`;
 
     const [test, setTest] = useState(null);
@@ -63,6 +62,7 @@ function TestCoz() {
 
     const aktifAnahtarRef = useRef(istekAnahtari);
     const testRef = useRef(test);
+    const sorguRef = useRef(search);
     const aktifIndeksRef = useRef(aktifIndeks);
     const kayitKuyruguRef = useRef(null);
     const tamamlaniyorRef = useRef(false);
@@ -70,6 +70,7 @@ function TestCoz() {
     const soruKartiRef = useRef(null);
     aktifAnahtarRef.current = istekAnahtari;
     testRef.current = test;
+    sorguRef.current = search;
     aktifIndeksRef.current = aktifIndeks;
 
     useEffect(() => {
@@ -101,10 +102,13 @@ function TestCoz() {
                 const detayYaniti = await testlerApi.testDetayiniGetir(dersId, testId, controller.signal);
                 let yuklenenTest = detayYaniti.data?.test;
                 if (!yuklenenTest?._id) throw new Error("Test detayı boş döndü.");
+                if (controller.signal.aborted || aktifAnahtarRef.current !== buIstek) return;
 
                 if (yuklenenTest.durum === "tamamlandi") {
-                    navigate(bagliPlanYolu(yuklenenTest, true) ?? testSonucYolu(dersId, testId) + planSorgusu,
-                        { replace: true, state: { test: yuklenenTest } });
+                    const planSorgusu = testPlanSorgusu(yuklenenTest, planGorevBaglantisiniOku(sorguRef.current));
+                    navigate(bagliPlanYolu(yuklenenTest, true) ?? testSonucYolu(dersId, testId) + planSorgusu, {
+                        replace: true, state: { test: yuklenenTest, testSonucunaDonus: { dersId, testId } },
+                    });
                     return;
                 }
                 if (yuklenenTest.durum === "hazirlandi") {
@@ -115,6 +119,10 @@ function TestCoz() {
                     throw new Error("Test çözme verisi geçersiz döndü.");
                 }
                 if (controller.signal.aborted || aktifAnahtarRef.current !== buIstek) return;
+                const baglanti = planGorevBaglantisiniOku(sorguRef.current);
+                if (baglanti && !testPlanSorgusu(yuklenenTest, baglanti)) {
+                    navigate(testCozmeYolu(dersId, testId), { replace: true });
+                }
 
                 const baslangicIndeksi = soruIndeksiniSinirla(
                     yuklenenTest.sonGoruntulenenSoru,
@@ -142,7 +150,7 @@ function TestCoz() {
             controller.abort();
             kuyruk.bildirimiKapat();
         };
-    }, [dersId, testId, istekAnahtari, navigate, planSorgusu]);
+    }, [dersId, testId, istekAnahtari, navigate]);
 
     useEffect(() => {
         const ayrilmayiUyar = (event) => {
@@ -259,9 +267,10 @@ function TestCoz() {
             if (!tamamlananTest?._id || tamamlananTest.durum !== "tamamlandi") {
                 throw new Error("Tamamlama yanıtı geçersiz döndü.");
             }
+            const planSorgusu = testPlanSorgusu(tamamlananTest, planGorevBaglantisiniOku(sorguRef.current));
             navigate(bagliPlanYolu(tamamlananTest, true) ?? testSonucYolu(dersId, testId) + planSorgusu, {
                 replace: true,
-                state: { test: tamamlananTest, zatenTamamlandi: yanit.data?.zatenTamamlandi === true },
+                state: { test: tamamlananTest, zatenTamamlandi: yanit.data?.zatenTamamlandi === true, testSonucunaDonus: { dersId, testId } },
             });
         } catch (tamamlamaHatasi) {
             setIslemHatasi(testHataMesaji(

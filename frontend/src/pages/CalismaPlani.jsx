@@ -1,17 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import {
     ArrowLeftIcon, ArrowUturnRightIcon, BookOpenIcon, CalendarDaysIcon, CheckCircleIcon,
     ArrowTrendingDownIcon, ArrowTrendingUpIcon, ChartBarIcon, ChevronRightIcon, ClipboardDocumentListIcon,
     DocumentTextIcon, ExclamationTriangleIcon, InformationCircleIcon, LockClosedIcon, MagnifyingGlassIcon,
-    PlayCircleIcon, PlusIcon, RectangleStackIcon, TrophyIcon, XMarkIcon,
+    PlayCircleIcon, PlusIcon, RectangleStackIcon, TrashIcon, TrophyIcon, XMarkIcon,
 } from "@heroicons/react/24/outline";
 import DersGorunumSimgesi from "../components/DersGorunumSimgesi.jsx";
 import { calismaPlaniApi } from "../services/calismaPlaniApi.mjs";
 import dersOzetiApi from "../services/dersOzetiApi.mjs";
 import { calismaPlaniYolu, planGorevHedefi, planGorevSorgusu } from "../utils/calismaPlaniYollari.mjs";
 import { aramaMetni, kalanSinavGunu, sinavTarihiniYaz } from "../utils/sinavYardimcilari.mjs";
-import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
+import { dersDetayYolu, gecerliDersKimligiMi } from "../utils/dersDetayYollari.mjs";
 import { testCozmeYolu, testSonucYolu } from "../utils/testlerYardimcilari.mjs";
 import { OzetIcerigi } from "./DersOzet.jsx";
 import { CalismaKartlariIcerigi } from "./DersCalismaKartlari.jsx";
@@ -26,13 +26,34 @@ const gorevBilgileri = {
     tanilayici: ["Tanılayıcı Test", "Teste Başla", ClipboardDocumentListIcon],
 };
 const birincil = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#5943df] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4933c9] disabled:opacity-50";
-const ikincilDugme = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-500/40 px-4 py-2 text-sm font-semibold hover:border-violet-500 disabled:opacity-50";
+const dugmeBoyutu = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50";
+const ikincilDugme = `${dugmeBoyutu} border border-slate-500/40 hover:border-violet-500`;
 const panel = koyu => koyu ? "border-[#344363] bg-[#121c30]" : "border-[#e2e5ee] bg-white";
 const ikincil = koyu => koyu ? "text-[#a7b4cb]" : "text-slate-600";
 const yuzdeYaz = deger => deger == null ? "Henüz Veri Yok" : `%${Math.round(deger)}`;
 const sinavaKalan = gun => gun === 0 ? "Sınav bugün" : `Sınava ${gun} gün kaldı`;
 const hataMesaji = (hata, varsayilan) => hata.response?.data?.hata || hata.kullaniciMesaji || varsayilan;
 const renkler = { zayif: "bg-rose-400", gelistirilmeli: "bg-amber-400", iyi: "bg-emerald-400" };
+const dialogSinifi = isDark => `m-auto w-[calc(100%-2rem)] rounded-2xl border p-0 shadow-2xl backdrop:bg-slate-950/65 ${panel(isDark)} ${isDark ? "text-slate-100 [color-scheme:dark]" : "text-slate-900"}`;
+
+function usePlanDialog(tetikleyici, yedekTetikleyici) {
+    const dialogRef = useRef(null);
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        const yedek = yedekTetikleyici?.current;
+        const overflow = document.body.style.overflow;
+        dialog.showModal();
+        dialog.querySelector("[data-ilk-odak]")?.focus();
+        document.body.style.overflow = "hidden";
+        return () => {
+            dialog.close();
+            document.body.style.overflow = overflow;
+            const hedef = tetikleyici?.isConnected && !tetikleyici.disabled ? tetikleyici : yedek;
+            hedef?.focus({ preventScroll: true });
+        };
+    }, [tetikleyici, yedekTetikleyici]);
+    return dialogRef;
+}
 
 function Durum({ durum, kullanilamaz }) {
     const [ad, renk] = kullanilamaz ? ["Kaynak Kullanılamıyor", "bg-slate-500/15"] : {
@@ -66,7 +87,7 @@ function Ilerleme({ plan, isDark, detay = false }) {
 }
 
 function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
-    const dialogRef = useRef(null);
+    const dialogRef = usePlanDialog(tetikleyici);
     const islem = useRef(false);
     const baslik = useId();
     const aciklama = useId();
@@ -79,19 +100,6 @@ function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
     const sorgu = aramaMetni(arama.trim());
     const gorunenDersler = dersler?.filter(ders => aramaMetni(ders.dersAdi).includes(sorgu));
     const secilebilir = gorunenDersler?.some(ders => ders._id === secim && ders.uygun);
-
-    useEffect(() => {
-        const dialog = dialogRef.current;
-        const overflow = document.body.style.overflow;
-        dialog.showModal();
-        dialog.querySelector("[data-ilk-odak]")?.focus();
-        document.body.style.overflow = "hidden";
-        return () => {
-            dialog.close();
-            document.body.style.overflow = overflow;
-            if (tetikleyici?.isConnected) tetikleyici.focus({ preventScroll: true });
-        };
-    }, [tetikleyici]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -121,7 +129,7 @@ function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
     }
 
     return <dialog ref={dialogRef} aria-labelledby={baslik} aria-describedby={aciklama}
-        className={`m-auto w-[calc(100%-2rem)] max-w-2xl overflow-visible rounded-2xl border p-0 shadow-2xl backdrop:bg-slate-950/65 ${panel(isDark)} ${isDark ? "text-slate-100 [color-scheme:dark]" : "text-slate-900"}`}
+        className={`max-w-2xl overflow-visible ${dialogSinifi(isDark)}`}
         onCancel={event => { event.preventDefault(); if (!mesgul) onKapat(); }}
         onClick={event => { if (event.target === event.currentTarget && !mesgul) onKapat(); }}>
         <form onSubmit={olustur} className="flex max-h-[min(88dvh,46rem)] flex-col gap-4 p-4 sm:gap-5 sm:p-6">
@@ -185,6 +193,59 @@ function DersSecimiModal({ isDark, tetikleyici, onKapat, onOlustur }) {
             <footer className="flex shrink-0 flex-wrap justify-end gap-2">
                 <button type="button" className={ikincilDugme} disabled={mesgul} onClick={onKapat}>Vazgeç</button>
                 <button type="submit" className={birincil} disabled={!secilebilir || mesgul}>{mesgul ? "Plan hazırlanıyor…" : "Plan Oluştur"}</button>
+            </footer>
+        </form>
+    </dialog>;
+}
+
+function PlanSilmeModal({ isDark, tetikleyici, yedekTetikleyici, onKapat, onSilindi }) {
+    const dialogRef = usePlanDialog(tetikleyici, yedekTetikleyici);
+    const istek = useRef(false);
+    const baslik = useId();
+    const aciklama = useId();
+    const [siliniyor, setSiliniyor] = useState(false);
+    const [hata, setHata] = useState("");
+
+    const kapat = () => { if (!istek.current) onKapat(); };
+    async function sil(event) {
+        event.preventDefault();
+        if (istek.current) return;
+        istek.current = true;
+        setSiliniyor(true);
+        setHata("");
+        try {
+            const { basarili } = await calismaPlaniApi.tumunuSil();
+            if (!basarili) throw new Error("Silme yanıtı geçersiz döndü.");
+            onSilindi();
+        } catch (hata) {
+            setHata(hataMesaji(hata, "Çalışma planları silinemedi. Lütfen tekrar dene."));
+        } finally {
+            istek.current = false;
+            setSiliniyor(false);
+        }
+    }
+
+    return <dialog ref={dialogRef} aria-labelledby={baslik} aria-describedby={aciklama}
+        className={`max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto ${dialogSinifi(isDark)}`}
+        onCancel={event => { event.preventDefault(); kapat(); }}
+        onClick={event => { if (event.target === event.currentTarget) kapat(); }}>
+        <form onSubmit={sil} aria-busy={siliniyor} className="space-y-4 p-4 sm:p-6">
+            <header className="flex items-start gap-3">
+                <span className={`shrink-0 rounded-xl bg-rose-500/15 p-2.5 ${isDark ? "text-rose-300" : "text-rose-700"}`}>
+                    <TrashIcon className="size-6" aria-hidden="true" />
+                </span>
+                <h2 id={baslik} className="self-center text-xl font-bold">Çalışma Planları Silinsin mi?</h2>
+            </header>
+            <div id={aciklama} className={`space-y-2 text-sm ${ikincil(isDark)}`}>
+                <p>Tüm çalışma planlarınız kalıcı olarak silinecektir.</p>
+                <p>Oluşturulan özetler, testler, çalışma kartları ve öğrenme ilerlemeniz korunacaktır.</p>
+                <p className={`font-semibold ${isDark ? "text-rose-300" : "text-rose-700"}`}>Bu işlem geri alınamaz.</p>
+            </div>
+            {hata && <p role="alert" className="rounded-lg bg-rose-500/10 p-3 text-sm">{hata}</p>}
+            <footer className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" data-ilk-odak className={ikincilDugme} disabled={siliniyor} onClick={kapat}>Vazgeç</button>
+                <button type="submit" className={`${dugmeBoyutu} bg-rose-700 text-white hover:bg-rose-800`}
+                    disabled={siliniyor}>{siliniyor ? "Siliniyor…" : "Tüm Planları Sil"}</button>
             </footer>
         </form>
     </dialog>;
@@ -414,6 +475,10 @@ function PlanAdimi({ plan, gorev, isDark, mesgul, tamamla, atla, testBaslat, tes
 
 function PlanIcerigi({ planId, isDark }) {
     const navigate = useNavigate();
+    const { state } = useLocation();
+    const { dersId: donusDersi, testId: donusTesti } = state?.testSonucunaDonus ?? {};
+    const sonucYolu = gecerliDersKimligiMi(donusDersi) && gecerliDersKimligiMi(donusTesti)
+        ? testSonucYolu(donusDersi, donusTesti) : null;
     const [sorgu, setSorgu] = useSearchParams();
     const donusAdimi = sorgu.get("adim");
     const [veri, setVeri] = useState(null);
@@ -421,9 +486,12 @@ function PlanIcerigi({ planId, isDark }) {
     const [deneme, setDeneme] = useState(0);
     const [bekleyen, setBekleyen] = useState(false);
     const [modal, setModal] = useState(null);
+    const [silmeModal, setSilmeModal] = useState(null);
+    const [silmeMesaji, setSilmeMesaji] = useState("");
     const [adim, setAdim] = useState(null);
     const islem = useRef(false);
     const hataRef = useRef(null);
+    const olusturRef = useRef(null);
     const adimBasligi = useRef(null);
     const adimDegisti = useRef(false);
     const kart = panel(isDark);
@@ -433,9 +501,16 @@ function PlanIcerigi({ planId, isDark }) {
         const controller = new AbortController();
         const istek = planId ? calismaPlaniApi.getir(planId, controller.signal) : calismaPlaniApi.listele(controller.signal);
         istek.then(data => { if (!controller.signal.aborted) setVeri(data); })
-            .catch(err => { if (!controller.signal.aborted) setHata(hataMesaji(err, "Çalışma planı yüklenemedi.")); });
+            .catch(err => {
+                if (controller.signal.aborted) return;
+                if (sonucYolu && err.response?.status === 404) {
+                    navigate(sonucYolu, { replace: true });
+                    return;
+                }
+                setHata(hataMesaji(err, "Çalışma planı yüklenemedi."));
+            });
         return () => controller.abort();
-    }, [planId, deneme]);
+    }, [planId, deneme, navigate, sonucYolu]);
 
     useEffect(() => {
         if (hata) hataRef.current?.focus({ preventScroll: true });
@@ -504,14 +579,23 @@ function PlanIcerigi({ planId, isDark }) {
                 <span className="rounded-xl bg-violet-500/15 p-3 text-violet-500"><CalendarDaysIcon className="size-6" aria-hidden="true" /></span>
                 <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{planId ? "Çalışma Planı" : "Çalışma Planım"}</h1>
             </div>
-            {!planId && <button type="button" className={birincil} onClick={event => setModal(event.currentTarget)}>
-                <PlusIcon className="size-4" aria-hidden="true" /> Çalışma Planı Oluştur
-            </button>}
+            {!planId && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+                <button type="button" disabled={!veri?.planlar?.length} onClick={event => setSilmeModal(event.currentTarget)}
+                    className={`${dugmeBoyutu} grow border border-rose-500/40 hover:border-rose-500 hover:bg-rose-500/10 sm:grow-0 ${isDark ? "text-rose-300" : "text-rose-700"}`}>
+                    <TrashIcon className="size-4" aria-hidden="true" /> Planları Sil
+                </button>
+                <button type="button" ref={olusturRef} className={`${birincil} grow sm:grow-0`} onClick={event => setModal(event.currentTarget)}>
+                    <PlusIcon className="size-4" aria-hidden="true" /> Çalışma Planı Oluştur
+                </button>
+            </div>}
             {plan && <div className="flex flex-wrap items-center gap-3">
                 <time dateTime={plan.gun} className={`text-sm ${soluk}`}>{sinavTarihiniYaz(plan.gun)}</time>
                 <Durum durum={plan.durum} />
             </div>}
         </header>
+        {!planId && <div role="status" className={silmeMesaji ? undefined : "sr-only"}>{silmeMesaji && <p className={`flex items-center gap-2 rounded-xl bg-emerald-500/10 p-3 text-sm ${isDark ? "text-emerald-300" : "text-emerald-800"}`}>
+            <CheckCircleIcon className="size-5" aria-hidden="true" />{silmeMesaji}
+        </p>}</div>}
         {hata && <div ref={hataRef} tabIndex={-1} className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm" role="alert">
             {hata}
             {!veri && <button type="button" className="ml-3 font-semibold underline" onClick={() => { setHata(""); setDeneme(s => s + 1); }}>Tekrar Dene</button>}
@@ -619,6 +703,12 @@ function PlanIcerigi({ planId, isDark }) {
             setModal(null);
             navigate(calismaPlaniYolu(plan._id));
         }} />}
+        {silmeModal && <PlanSilmeModal isDark={isDark} tetikleyici={silmeModal} yedekTetikleyici={olusturRef}
+            onKapat={() => setSilmeModal(null)} onSilindi={() => {
+                setVeri({ planlar: [] });
+                setSilmeMesaji("Tüm çalışma planları silindi.");
+                setSilmeModal(null);
+            }} />}
     </main>;
 }
 

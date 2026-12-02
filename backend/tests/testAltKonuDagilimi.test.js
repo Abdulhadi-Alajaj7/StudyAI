@@ -5,30 +5,41 @@ import TestModel from "../models/Test.js";
 import { testOlustur } from "../services/testService.js";
 import { planTestDagiliminiOlustur } from "../services/adaptifTestService.js";
 import { geminiIleTestSorulariUret } from "../services/geminiService.js";
+import { testTanilamaKaydiOlustur } from "../services/testTanilamaService.js";
 import { testOlusturmaGirdisiniDogrula, testiSunumaHazirla } from "../controllers/testController.js";
 import { ornekPaket, geminiTaklidi } from "./helpers/testUretimOrnekleri.js";
 
 const zincir = (deger) => ({ select() { return this; }, sort() { return this; }, async lean() { return deger; } });
+const ayniKimlik = (a, b) => String(a) === String(b);
+const planGirdisiniGetir = (istek, analiz = []) => ({
+    ...istek, kaynak: "adaptif", planGorevId: new mongoose.Types.ObjectId(), calismaPlaniId: new mongoose.Types.ObjectId(),
+    planDagiliminiGetir: uygunlar => planTestDagiliminiOlustur(uygunlar, analiz),
+});
 const ortamOlustur = (dagilim, yanitOlustur) => {
     const paket = ornekPaket(dagilim);
     const kullaniciId = new mongoose.Types.ObjectId();
     const dersId = new mongoose.Types.ObjectId();
     const materyaller = paket.girdi.kaynaklar.map((k) => ({ _id: new mongoose.Types.ObjectId(),
-        aktifIslemeId: new mongoose.Types.ObjectId(), dosyaAdi: k.dosyaAdi, durum: "hazir" }));
+        aktifIslemeId: new mongoose.Types.ObjectId(), dosyaAdi: k.dosyaAdi, durum: "hazir", kullaniciId, dersId }));
     const harita = { parcaAtamaSurumu: 1, anaKonular: [{ konuId: "top-veri", baslik: "Veri Yapıları",
         kaynakMateryalIds: materyaller.map((m) => m._id),
         altKonular: paket.girdi.izinliKonuIds.map((konu, index) => ({ ...konu, kaynakMateryalIds: [materyaller[index]._id] })) }],
         parcaKonuAtamalari: materyaller.map((m, i) => ({ materyalId: m._id, islemeId: m.aktifIslemeId, parcaIndex: 0, konuIds: [`sub-${i}`] })),
     };
     const parcalar = paket.girdi.kaynaklar.map((k, i) => ({ ...k,
-        materyalId: materyaller[i]._id, islemeId: materyaller[i].aktifIslemeId }));
+        materyalId: materyaller[i]._id, islemeId: materyaller[i].aktifIslemeId, kullaniciId, dersId }));
     const mock = geminiTaklidi(yanitOlustur ? yanitOlustur(paket) : [{ sorular: paket.sorular }]);
     let kayit;
     const bagimliliklar = {
         DersModel: { findOne: () => zincir({ _id: dersId, dersAdi: "Veri Yapıları" }) },
         KonuHaritasiModel: { findOne: () => zincir(harita) },
-        MateryalModel: { find: (filtre) => zincir(materyaller.filter((m) => !filtre._id?.$in || filtre._id.$in.some((id) => String(id) === String(m._id)))) },
-        MetinParcasiModel: { find: () => zincir(parcalar) },
+        MateryalModel: { find: (filtre) => zincir(materyaller.filter(m =>
+            ayniKimlik(m.kullaniciId, filtre.kullaniciId) && ayniKimlik(m.dersId, filtre.dersId) &&
+            m.durum === filtre.durum && m.aktifIslemeId != null &&
+            (!filtre._id?.$in || filtre._id.$in.some(id => ayniKimlik(id, m._id))))) },
+        MetinParcasiModel: { find: (filtre) => zincir(parcalar.filter(p =>
+            ayniKimlik(p.kullaniciId, filtre.kullaniciId) && ayniKimlik(p.dersId, filtre.dersId) &&
+            filtre.$or.some(k => ayniKimlik(k.materyalId, p.materyalId) && ayniKimlik(k.islemeId, p.islemeId)))) },
         TestModel: { async create(veri) {
             const belge = new TestModel(veri);
             assert.equal(belge.validateSync(), undefined);
@@ -42,6 +53,90 @@ const ortamOlustur = (dagilim, yanitOlustur) => {
         istek: { kullaniciId, dersId, kapsamTuru: "konu", konuId: dagilim.length === 1 ? "sub-0" : "top-veri",
             soruSayisi: paket.girdi.soruSayisi, zorluk: "orta" } };
 };
+
+for (const eskiHarita of [false, true]) {
+    test(`ana konu kaynakları normal ve plan testinde 20 soruyu destekler (${eskiHarita ? "eski" : "eşleştirmeli"} harita)`, async () => {
+        const ortam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [{ sorular }, { sorular }]);
+        const { harita, istek, bagimliliklar, mock } = ortam;
+        for (const alt of harita.anaKonular[0].altKonular) delete alt.kaynakMateryalIds;
+        if (eskiHarita) {
+            delete harita.parcaAtamaSurumu;
+            delete harita.parcaKonuAtamalari;
+        }
+        const normal = await testOlustur(istek, bagimliliklar);
+        const plan = await testOlustur(planGirdisiniGetir(istek), bagimliliklar);
+        assert.equal(mock.istekler.length, 2);
+        assert.equal(normal.sorular.length, 20);
+        assert.deepEqual(plan.sorular.map(soru => [soru.konuId, soru.zorluk, soru.kaynaklar]),
+            normal.sorular.map(soru => [soru.konuId, soru.zorluk, soru.kaynaklar]));
+        if (eskiHarita) {
+            const prompt = JSON.stringify(mock.istekler[1].contents);
+            assert.match(prompt, /eski harita; içeriğe göre izinli konuyu seç/);
+            assert.doesNotMatch(prompt, /\[KONULAR: sub-/);
+        }
+    });
+}
+
+test("plan kaynak hazırlama hataları üretim öncesinde dört ayrı kodla tanılanır", async () => {
+    const durumlar = {
+        HAZIR_MATERYAL_YOK: ({ materyaller }) => { materyaller.length = 0; },
+        AKTIF_METIN_PARCASI_YOK: ({ parcalar }) => { parcalar.length = 0; },
+        ALT_KONU_KAYNAK_ESLESMESI_YOK: ({ harita }) => {
+            for (const atama of harita.parcaKonuAtamalari) {
+                atama.islemeId = new mongoose.Types.ObjectId();
+            }
+        },
+        KULLANILABILIR_KAYNAK_YOK: ({ parcalar }) => {
+            const eslesmemis = { ...parcalar[0], parcaIndex: 99 };
+            for (const parca of parcalar) parca.icerik = "  ";
+            parcalar.push(eslesmemis);
+        },
+    };
+    for (const [kod, degistir] of Object.entries(durumlar)) {
+        const ortam = ortamOlustur([4, 4, 4, 4, 4]);
+        degistir(ortam);
+        const tanilar = [];
+        ortam.bagimliliklar.testTanilamaYaz = girdi => tanilar.push(testTanilamaKaydiOlustur(girdi));
+        await assert.rejects(testOlustur(planGirdisiniGetir(ortam.istek), ortam.bagimliliklar), {
+            status: 422, kod: "YETERSIZ_TEST_ICERIGI",
+        });
+        assert.equal(ortam.mock.istekler.length, 0);
+        assert.equal(ortam.kaydiGetir(), undefined);
+        assert.equal(tanilar.length, 1);
+        assert.equal(tanilar[0].asama, "KAYNAK_HAZIRLAMA");
+        assert.equal(tanilar[0].kaynakHazirlamaAltKodu, kod);
+        assert.equal(tanilar[0].apiCagriSayisi, 0);
+    }
+});
+
+test("eski haritada plan testi başka kullanıcının kaynağını veya eski işleme sürümünü kullanmaz", async () => {
+    const ortam = ortamOlustur([4, 4, 4, 4, 4]);
+    const { harita, materyaller, parcalar, mock } = ortam;
+    delete harita.parcaAtamaSurumu;
+    delete harita.parcaKonuAtamalari;
+    const yabanci = { ...materyaller[0], _id: new mongoose.Types.ObjectId(), kullaniciId: new mongoose.Types.ObjectId() };
+    materyaller.push(yabanci);
+    harita.anaKonular[0].kaynakMateryalIds.push(yabanci._id);
+    parcalar.push({ ...parcalar[0], materyalId: yabanci._id, kullaniciId: yabanci.kullaniciId, icerik: "YABANCI_KAYNAK" });
+    parcalar.push({ ...parcalar[0], parcaIndex: 1, islemeId: new mongoose.Types.ObjectId(), icerik: "ESKI_ISLEME" });
+    const plan = await testOlustur(planGirdisiniGetir(ortam.istek), ortam.bagimliliklar);
+    assert.equal(mock.istekler.length, 1);
+    assert.doesNotMatch(JSON.stringify(mock.istekler[0].contents), /YABANCI_KAYNAK|ESKI_ISLEME/);
+    assert.ok(plan.kaynakSurumleri.every(kaynak => !ayniKimlik(kaynak.materyalId, yabanci._id)));
+});
+
+test("eski haritada plan testi boş veya pakette bulunmayan kaynak referansını reddeder", async () => {
+    for (const kaynakReferanslari of [[], ["K1", "K999"]]) {
+        const ortam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [
+            { sorular: [{ ...sorular[0], kaynakReferanslari }, ...sorular.slice(1)] },
+        ]);
+        delete ortam.harita.parcaAtamaSurumu;
+        delete ortam.harita.parcaKonuAtamalari;
+        await assert.rejects(testOlustur(planGirdisiniGetir(ortam.istek), ortam.bagimliliklar),
+            hata => hata.kod === "TEST_HEDEFI_KARSILANAMADI" && hata.tanilama?.dogrulamaAltKodu === "KONU_KAYNAGI");
+        assert.equal(ortam.kaydiGetir(), undefined);
+    }
+});
 
 test("plan testinde kaynaklı alt konular tam 20 soru ve kendi zorluk kotalarıyla tek test olarak kaydedilir", async () => {
     const zorluklar = ["orta", "kolay", "orta", "zor", "orta"];

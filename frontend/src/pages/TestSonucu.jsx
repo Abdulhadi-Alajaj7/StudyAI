@@ -13,7 +13,7 @@ import { useLocation, useNavigate, useOutletContext, useParams } from "react-rou
 
 import testlerApi from "../services/testlerApi.mjs";
 import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
-import { planGorevBaglantisiniOku, planGorevSorgusu } from "../utils/calismaPlaniYollari.mjs";
+import { planGorevBaglantisiniOku, planGorevSorgusu, testPlanSorgusu } from "../utils/calismaPlaniYollari.mjs";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import {
     basariOraniniGetir,
@@ -23,6 +23,7 @@ import {
     testCozmeYolu,
     testHedefBilgisi,
     testKapsamEtiketi,
+    testSonucYolu,
     testZorlukEtiketi,
 } from "../utils/testlerYardimcilari.mjs";
 
@@ -112,6 +113,12 @@ export function TestSonucuIcerigi({ isDark, ders, dersId, testId, planBaglantisi
             controller.abort();
         };
     }, [dersId, testId, beklenenBaglanti]);
+
+    useEffect(() => {
+        if (!gomulu && test && planBaglantisi && !testPlanSorgusu(test, planBaglantisi)) {
+            navigate(testSonucYolu(dersId, testId), { replace: true });
+        }
+    }, [dersId, testId, gomulu, navigate, planBaglantisi, test]);
 
     const hedef = useMemo(() => testHedefBilgisi(test, { dersAdi: ders?.dersAdi }), [test, ders?.dersAdi]);
     const oran = basariOraniniGetir(test) ?? 0;

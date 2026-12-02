@@ -39,6 +39,8 @@ const kullaniciSchema = new mongoose.Schema(
         hesapTemizlemeToken: { type: mongoose.Schema.Types.ObjectId, select: false },
         hesapTemizlemeSonTarih: { type: Date, select: false },
         oturumSurumu: { type: Number, default: 0, select: false, min: 0 },
+        calismaPlaniSilmeToken: { type: mongoose.Schema.Types.ObjectId, select: false },
+        calismaPlaniYazimToken: { type: mongoose.Schema.Types.ObjectId, select: false },
         sifirlamaTokenHash: { type: String, select: false },
         sifirlamaSonTarih: { type: Date, select: false },
         sifirlamaSonIstek: { type: Date, select: false },

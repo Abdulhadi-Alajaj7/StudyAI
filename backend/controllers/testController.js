@@ -170,6 +170,26 @@ export const testiSunumaHazirla = (testBelgesi, { inceleme = false } = {}) => {
     return nesne;
 };
 
+const testiPlanlaSun = async (kullaniciId, test, { inceleme = false, planaYansit = false } = {}) => {
+    const sunum = testiSunumaHazirla(test, { inceleme });
+    if (!test.planGorevId && !test.calismaPlaniId) return sunum;
+
+    try {
+        const { testinPlaniniBul, testSonucunuPlanaYansit } = await import("../services/calismaPlaniService.js");
+        const plan = await testinPlaniniBul(kullaniciId, test);
+        if (plan) {
+            if (!planaYansit) return sunum;
+            await testSonucunuPlanaYansit(kullaniciId, test, plan);
+            if (await testinPlaniniBul(kullaniciId, test)) return sunum;
+        }
+    } catch {
+        console.warn("[CalismaPlani] Testin plan bağlantısı doğrulanamadı.");
+    }
+    delete sunum.calismaPlaniId;
+    delete sunum.planGorevId;
+    return sunum;
+};
+
 const hataYaniti = (res, hata) => {
     if (hata instanceof TestSistemiHatasi) {
         return res.status(hata.status).json({ hata: hata.message, kod: hata.kod });
@@ -253,7 +273,7 @@ export const testDetayiniGetir = async (req, res) => {
         const testBelgesi = await testiGetirService(servisKimlikleri(req));
         return res.status(200).json({
             basarili: true,
-            test: testiSunumaHazirla(testBelgesi, {
+            test: await testiPlanlaSun(req.user._id, testBelgesi, {
                 inceleme: testBelgesi.durum === "tamamlandi",
             }),
         });
@@ -299,7 +319,7 @@ export const testiBaslat = async (req, res) => {
         const testBelgesi = await testiBaslatService(servisKimlikleri(req));
         return res.status(200).json({
             basarili: true,
-            test: testiSunumaHazirla(testBelgesi),
+            test: await testiPlanlaSun(req.user._id, testBelgesi),
         });
     } catch (hata) {
         return hataYaniti(res, hata);
@@ -371,19 +391,10 @@ export const testiTamamla = async (req, res) => {
     if (!kimlikDogrulamaYaniti(req, res)) return;
     try {
         const sonuc = await testiTamamlaService(servisKimlikleri(req));
-        if (sonuc.test.planGorevId) {
-            try {
-                const { testSonucunuPlanaYansit } = await import("../services/calismaPlaniService.js");
-                await testSonucunuPlanaYansit(req.user._id, sonuc.test);
-            } catch {
-                // Plan daha sonra kayıtlı test sonucundan tekrar doğrulanabilir.
-                console.warn("[CalismaPlani] Test sonucu eşitlemesi ertelendi.");
-            }
-        }
         return res.status(200).json({
             basarili: true,
             zatenTamamlandi: sonuc.zatenTamamlandi,
-            test: testiSunumaHazirla(sonuc.test, { inceleme: true }),
+            test: await testiPlanlaSun(req.user._id, sonuc.test, { inceleme: true, planaYansit: true }),
         });
     } catch (hata) {
         return hataYaniti(res, hata);
@@ -396,7 +407,7 @@ export const testSonucunuGetir = async (req, res) => {
         const testBelgesi = await testSonucunuGetirService(servisKimlikleri(req));
         return res.status(200).json({
             basarili: true,
-            test: testiSunumaHazirla(testBelgesi, { inceleme: true }),
+            test: await testiPlanlaSun(req.user._id, testBelgesi, { inceleme: true }),
         });
     } catch (hata) {
         return hataYaniti(res, hata);

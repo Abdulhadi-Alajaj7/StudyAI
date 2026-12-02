@@ -153,6 +153,7 @@ const { hazirlamayiBaslat, dersiHazirla, yarimKalanHazirlamayiKurtar } = await i
 const { dersHazirlamaDurumu, haritaIcinOnayGerekli } = await import("../controllers/dersHazirlamaController.js");
 const { materyalYukle, materyalSil, materyalMetinCikar } = await import("../controllers/materyalController.js");
 mock.module("../models/Sinav.js", { defaultExport: {} });
+mock.module("../models/GunlukPlan.js", { defaultExport: {} });
 const { dersleriGetir } = await import("../controllers/dersController.js");
 const req = () => ({ params: { id: String(dersId), dersId: String(dersId) }, user: { _id: kullaniciId } });
 const res = () => ({ statusCode: 200, status(s) { this.statusCode = s; return this; }, json(body) { this.body = body; return this; } });

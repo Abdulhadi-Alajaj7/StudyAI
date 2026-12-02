@@ -9,6 +9,7 @@ import DersOzeti from "../models/DersOzeti.js";
 import Test from "../models/Test.js";
 import CalismaKarti from "../models/CalismaKarti.js";
 import Sinav from "../models/Sinav.js";
+import GunlukPlan from "../models/GunlukPlan.js";
 import Kullanici from "../models/Kullanici.js";
 import { guvenliDosyaSil } from "../utils/dosyaIslemleri.js";
 
@@ -230,6 +231,7 @@ export const geciciDersTemizlemeTuruCalistir = async ({
                 }),
                 CalismaKarti.deleteMany({ dersId: kilit._id, kullaniciId: kilit.kullaniciId }),
                 Sinav.deleteMany({ dersId: kilit._id, kullaniciId: kilit.kullaniciId }),
+                GunlukPlan.deleteMany({ dersId: kilit._id, kullaniciId: kilit.kullaniciId }),
                 Test.deleteMany({
                     dersId: kilit._id,
                     kullaniciId: kilit.kullaniciId

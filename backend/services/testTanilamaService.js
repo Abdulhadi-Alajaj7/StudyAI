@@ -73,6 +73,9 @@ export const testTanilamaKaydiOlustur = (girdi = {}, simdi = () => new Date()) =
     reddedilenSoruSayisi: guvenliSayi(girdi.reddedilenSoruSayisi),
     sdkCagriAsamasi: girdi.sdkCagriAsamasi === "models.generateContent" ? girdi.sdkCagriAsamasi : null,
     dogrulamaAltKodu: guvenliMetin(girdi.dogrulamaAltKodu, 100),
+    kaynakHazirlamaAltKodu: [
+        "HAZIR_MATERYAL_YOK", "AKTIF_METIN_PARCASI_YOK", "ALT_KONU_KAYNAK_ESLESMESI_YOK", "KULLANILABILIR_KAYNAK_YOK",
+    ].includes(girdi.kaynakHazirlamaAltKodu) ? girdi.kaynakHazirlamaAltKodu : null,
 });
 
 export const testTanilamaKaydiYaz = (

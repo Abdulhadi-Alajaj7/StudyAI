@@ -4,6 +4,7 @@ import Ders from "../models/Ders.js";
 import KonuHaritasi from "../models/KonuHaritasi.js";
 import Test from "../models/Test.js";
 import CalismaKarti from "../models/CalismaKarti.js";
+import Kullanici from "../models/Kullanici.js";
 import { hakimiyetleriGrupla, haritadanKonuHakimiyetiniGetir, haritalardanKonuHakimiyetleriniGetir } from "./konuHakimiyetService.js";
 import { derslerinSinavlariniGetir } from "./sinavService.js";
 import { bekleyenTekrarSayisiniHesapla, tekrarVadesiKosulu } from "./aralikliTekrarService.js";
@@ -13,6 +14,7 @@ import { testOlustur } from "./testService.js";
 import { TEKRAR_SORU_SINIRI, tekrarEdilebilirYanlisKimlikleriniGetir, tekrarTestiOlustur, yanlislariGetir } from "./yanlislarService.js";
 import { kayitliDersOzetiniGetir } from "./dersOzetiService.js";
 import { enYakinSinavlariBul, planAnaKonusunuSec, planDersleriniSirala, planGunu } from "../utils/calismaPlaniOnceligi.js";
+import { mevcutDersFiltresi } from "../utils/mevcutDersFiltresi.js";
 
 export class PlanHatasi extends Error {
     constructor(message, status = 422) {
@@ -23,8 +25,6 @@ export class PlanHatasi extends Error {
 
 const sira = { ozet: 0, adaptif: 1, tanilayici: 1, yanlis: 2, kart: 3 };
 const testTurleri = new Set(["adaptif", "tanilayici", "yanlis"]);
-const mevcutDersFiltresi = kullaniciId => ({ kullaniciId, temizleniyor: { $ne: true } });
-const dersFiltresi = kullaniciId => ({ ...mevcutDersFiltresi(kullaniciId), materyallerOnaylandi: true });
 const altKonular = harita => (harita?.anaKonular ?? []).flatMap(ana => ana.altKonular ?? []);
 const ayni = (a, b) => String(a) === String(b);
 const hedefler = gorev => (gorev.hedefIds ?? []).map(String);
@@ -72,7 +72,7 @@ function uygunAnaKonular(harita) {
 async function kaynagiGetir(plan) {
     const { kullaniciId, dersId } = plan;
     const [ders, harita] = await Promise.all([
-        Ders.findOne({ ...dersFiltresi(kullaniciId), _id: dersId }).lean(),
+        Ders.findOne({ ...mevcutDersFiltresi(kullaniciId), _id: dersId }).lean(),
         KonuHaritasi.findOne({ kullaniciId, dersId, durum: "hazir" })
             // Eski planların kart görünürlüğü, konu eşleştirme sürümünü kullanır.
             .select(anaPlan(plan) ? haritaKonuAlanlari : `durum parcaAtamaSurumu ${haritaKonuAlanlari}`).lean(),
@@ -204,6 +204,7 @@ async function planlaCalis(kullaniciId, planId, isle = () => {}, simdi = new Dat
             if (plan.isModified()) await plan.save();
             return { plan, kaynak, sonuc };
         } catch (hata) {
+            if (hata.name === "DocumentNotFoundError") throw yok();
             if (hata.name !== "VersionError") throw hata;
         }
     }
@@ -265,7 +266,7 @@ function uygunGorevleriGetir(hedef, kaynaklar, tamamlananlar) {
 
 async function adayKaynaklariGetir(kullaniciId, dersIds, tumDersler = false) {
     const dersler = await Ders.find({
-        ...(tumDersler ? mevcutDersFiltresi(kullaniciId) : dersFiltresi(kullaniciId)),
+        ...mevcutDersFiltresi(kullaniciId, { onaysizDahil: tumDersler }),
         ...(dersIds && { _id: { $in: dersIds } }),
     }).select("dersAdi renk simge materyallerOnaylandi").sort({ createdAt: 1, _id: 1 }).lean();
     const mevcutIds = dersler.map(ders => ders._id);
@@ -312,6 +313,8 @@ export async function planDersleriniGetir(kullaniciId, simdi = new Date(), { tum
 export async function planOlustur(kullaniciId, dersId, simdi = new Date()) {
     if (!gecerliKimlik(dersId)) throw new PlanHatasi("Çalışmak istediğin dersi seç.", 400);
     const bugun = planGunu(simdi);
+    const kullanici = await Kullanici.findById(kullaniciId).select("_id +calismaPlaniSilmeToken").lean();
+    if (!kullanici) throw new PlanHatasi("Oturum bulunamadı.", 401);
     await GunlukPlan.init();
     const filtre = { kullaniciId, dersId, aktifDersGunu: bugun };
     const mevcut = await GunlukPlan.findOne(filtre).select("_id").lean();
@@ -338,7 +341,7 @@ export async function planOlustur(kullaniciId, dersId, simdi = new Date()) {
         tur, dersId, konuId: hedef.konuId, ...(i === 0 && { durum: "devam_ediyor", baslamaTarihi: simdi }),
     }));
     try {
-        const plan = await GunlukPlan.create({
+        const veri = {
             ...filtre, gun: bugun, kapsam: "ana", dersAdi: ders.dersAdi, dersRenk: ders.renk, dersSimge: ders.simge,
             konuId: hedef.konuId, konuAdi: hedef.baslik,
             gerekce: !verisiz ? "Bu konu, dersindeki çalışma planına uygun konular içinde en düşük hâkimiyet oranına sahip olduğu için önerildi."
@@ -346,6 +349,21 @@ export async function planOlustur(kullaniciId, dersId, simdi = new Date()) {
                     : "Bu konunun çalışılabilir alt konularında henüz performans verin bulunmadığı için önerildi.",
             hakimiyet: secim.gosterimYuzdesi, hakimiyetOnDegerlendirme: secim.onDegerlendirme, sinavTarihi: sinav?.tarih,
             gorevler,
+        };
+        const plan = await mongoose.connection.transaction(async session => {
+            // Bir silme işleminden önce başlayan istek, transaction tekrarında da
+            // aynı silme token'ını kullanır. Ders yazımı da ders silme kilidiyle sıralanır.
+            const durum = await Kullanici.updateOne(
+                { _id: kullaniciId, calismaPlaniSilmeToken: kullanici.calismaPlaniSilmeToken ?? null },
+                { $set: { calismaPlaniYazimToken: new mongoose.Types.ObjectId() } },
+                { session, timestamps: false },
+            );
+            if (!durum.matchedCount) throw new PlanHatasi("Çalışma planları değişti. Lütfen tekrar dene.", 409);
+            if (!await dersiPlanYaziminaAl(kullaniciId, dersId, session)) {
+                throw new PlanHatasi("Plan oluşturulabilecek ders bulunamadı.", 404);
+            }
+            const [kayit] = await GunlukPlan.create([veri], { session });
+            return kayit;
         });
         return { plan: sun(plan, ders, bugun), yeni: true };
     } catch (hata) {
@@ -354,6 +372,40 @@ export async function planOlustur(kullaniciId, dersId, simdi = new Date()) {
         if (aktif) return { plan: await planGetir(kullaniciId, String(aktif._id), simdi), yeni: false };
         throw new PlanHatasi("Çalışma planı değişti. Lütfen tekrar dene.", 409);
     }
+}
+
+async function dersiPlanYaziminaAl(kullaniciId, dersId, session, onaysizDahil = false) {
+    const sonuc = await Ders.updateOne(
+        { ...mevcutDersFiltresi(kullaniciId, { onaysizDahil }), _id: dersId },
+        { $set: { calismaPlaniYazimToken: new mongoose.Types.ObjectId() } },
+        { session, timestamps: false },
+    );
+    return sonuc.matchedCount === 1;
+}
+
+export async function tumPlanlariSil(kullaniciId) {
+    return mongoose.connection.transaction(async session => {
+        const durum = await Kullanici.updateOne(
+            { _id: kullaniciId },
+            { $set: { calismaPlaniSilmeToken: new mongoose.Types.ObjectId() } },
+            { session, timestamps: false },
+        );
+        if (!durum.matchedCount) throw new PlanHatasi("Oturum bulunamadı.", 401);
+
+        const filtre = { kullaniciId };
+        const planlar = await GunlukPlan.find(filtre).select("gorevler._id").session(session).lean();
+        if (!planlar.length) return;
+        await GunlukPlan.deleteMany(filtre, { session });
+        await Test.updateMany({
+            ...filtre,
+            $or: [
+                { calismaPlaniId: { $in: planlar.map(plan => plan._id) } },
+                { calismaPlaniId: null, planGorevId: { $in: planlar.flatMap(plan => (plan.gorevler ?? []).map(gorev => gorev._id)) } },
+            ],
+        }, { $unset: { calismaPlaniId: "", planGorevId: "" } }, {
+            session, overwriteImmutable: true, timestamps: false,
+        });
+    });
 }
 
 async function planHakimiyetiniGetir(plan, kaynak) {
@@ -391,18 +443,19 @@ export async function planlariListele(kullaniciId) {
     const dersIds = [...new Set(planlar.map(plan => String(plan.dersId)))];
     const acikIds = [...new Set(planlar.filter(plan => aktifGun(plan) === bugun).map(plan => String(plan.dersId)))];
     const [dersler, { uygunHaritalar }] = await Promise.all([
-        Ders.find({ ...dersFiltresi(kullaniciId), _id: { $in: dersIds } }).select("renk simge").lean(),
+        Ders.find({ ...mevcutDersFiltresi(kullaniciId, { onaysizDahil: true }), _id: { $in: dersIds } })
+            .select("renk simge materyallerOnaylandi").lean(),
         adayKaynaklariGetir(kullaniciId, acikIds),
     ]);
     const dersMap = new Map(dersler.map(ders => [String(ders._id), ders]));
     const haritaMap = new Map(uygunHaritalar.map(harita => [String(harita.dersId), harita]));
-    return planlar.map(plan => {
+    return planlar.filter(plan => dersMap.has(String(plan.dersId))).map(plan => {
         const ders = dersMap.get(String(plan.dersId));
         const harita = haritaMap.get(String(plan.dersId));
         const konuVar = aktifGun(plan) !== bugun || (anaPlan(plan)
             ? harita?.anaKonular.some(ana => ana.konuId === plan.konuId)
             : altKonular(harita).some(alt => alt.konuId === plan.konuId));
-        return sun(plan, ders, bugun, Boolean(ders && konuVar));
+        return sun(plan, ders, bugun, Boolean(ders.materyallerOnaylandi && konuVar));
     });
 }
 
@@ -529,10 +582,55 @@ export async function planTestOnerisi(kullaniciId, planId, gorevId) {
     return { dersId, oneri: await adaptifTestOnerisiniGetir({ kullaniciId, dersId, konuId }) };
 }
 
-export async function testSonucunuPlanaYansit(kullaniciId, test) {
+export async function testinPlaniniBul(kullaniciId, test) {
+    if (!test.planGorevId) return null;
     const plan = await GunlukPlan.findOne({ kullaniciId, dersId: test.dersId, "gorevler._id": test.planGorevId,
         ...(test.calismaPlaniId && { _id: test.calismaPlaniId }) }).select("_id").lean();
-    if (plan) await gorevTamamlanmasiniKontrolEt(kullaniciId, String(plan._id), String(test.planGorevId), false);
+    return plan && await Ders.exists({
+        ...mevcutDersFiltresi(kullaniciId, { onaysizDahil: true }), _id: test.dersId,
+    }) ? plan : null;
+}
+
+export async function testSonucunuPlanaYansit(kullaniciId, test, plan) {
+    try {
+        await gorevTamamlanmasiniKontrolEt(kullaniciId, String(plan._id), String(test.planGorevId), false);
+    } catch (hata) {
+        if (!(hata instanceof PlanHatasi && hata.status === 404)) throw hata;
+    }
+}
+
+function planTestiKaydedicisi(plan, gorev, token) {
+    const { kullaniciId, dersId } = plan;
+    const filtre = { _id: plan._id, kullaniciId, dersId };
+    return async veri => {
+        try {
+            return await mongoose.connection.transaction(async session => {
+                if (!await dersiPlanYaziminaAl(kullaniciId, dersId, session, true)) {
+                    throw new PlanHatasi("Testin dersi artık kullanılamıyor.", 404);
+                }
+                const sonuc = await GunlukPlan.updateOne({
+                    ...filtre, gorevler: { $elemMatch: { _id: gorev._id, ...(token && { testHazirlamaToken: token }) } },
+                }, { $inc: { __v: 1 } }, { session, timestamps: false });
+                const kayit = { ...veri, _id: gorev._id };
+                if (!sonuc.matchedCount) {
+                    if (await GunlukPlan.exists(filtre).session(session)) {
+                        throw new PlanHatasi("Test görevi değişti. Lütfen tekrar dene.", 409);
+                    }
+                    // Üretim sırasında plan silindiyse test bağımsız içerik olarak kaydedilir.
+                    delete kayit.calismaPlaniId;
+                    delete kayit.planGorevId;
+                }
+                const [test] = await Test.create([kayit], { session });
+                return test;
+            });
+        } catch (hata) {
+            if (hata.code === 11000) {
+                const mevcut = await Test.findOne({ _id: gorev._id, kullaniciId, dersId }).lean();
+                if (mevcut) return mevcut;
+            }
+            throw hata;
+        }
+    };
 }
 
 const testIstekleri = new Map();
@@ -573,11 +671,12 @@ async function planTestiniHazirla(kullaniciId, planId, gorevId, soruIds) {
             gorev.testHazirlamaBitisi = new Date(simdi.getTime() + 180_000);
         });
         if (eldekiTest) return { dersId, testId: eldekiTest._id };
+        const planTestiniKaydet = planTestiKaydedicisi(plan, gorev, token);
         try {
             if (gorev.tur === "yanlis") {
                 const test = await tekrarTestiOlustur(kullaniciId, dersId, soruIds, gorev, {
                     planId: plan._id, altKonuIds: kaynak.ana.altKonular.map(alt => alt.konuId),
-                });
+                }, planTestiniKaydet);
                 if (!test) throw new PlanHatasi("Bu göreve ait sorular artık kullanılamıyor.", 409);
                 return test;
             }
@@ -585,6 +684,7 @@ async function planTestiniHazirla(kullaniciId, planId, gorevId, soruIds) {
             const test = await testOlustur({
                 kullaniciId, dersId, konuId, kapsamTuru: "konu", kaynak: "adaptif",
                 planGorevId: gorev._id, calismaPlaniId: plan._id, soruSayisi: planTestSoruSayisi,
+                planTestiniKaydet,
                 planDagiliminiGetir: uygunlar => planTestDagiliminiOlustur(uygunlar, analiz),
             });
             return { dersId, testId: test._id };
@@ -603,11 +703,12 @@ async function planTestiniHazirla(kullaniciId, planId, gorevId, soruIds) {
             }).catch(() => {});
         }
     }
+    const planTestiniKaydet = planTestiKaydedicisi(plan, gorev);
     if (gorev.tur === "yanlis") {
-        const test = await tekrarTestiOlustur(kullaniciId, dersId, hedefler(gorev), gorev);
+        const test = await tekrarTestiOlustur(kullaniciId, dersId, hedefler(gorev), gorev, undefined, planTestiniKaydet);
         if (!test) throw new PlanHatasi("Bu göreve ait sorular artık kullanılamıyor.", 409);
         return test;
     }
-    const test = await adaptifTestOlustur({ kullaniciId, dersId, konuId, planGorevId: gorev._id });
+    const test = await adaptifTestOlustur({ kullaniciId, dersId, konuId, planGorevId: gorev._id, planTestiniKaydet });
     return { dersId, testId: test._id };
 }

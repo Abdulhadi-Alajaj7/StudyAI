@@ -19,6 +19,7 @@ let silinenMesajlar;
 let silinenDersOzetleri;
 let sinavSilmeFiltresi;
 let aktifSohbet;
+let planlar;
 
 const ayniId = (sol, sag) => String(sol) === String(sag);
 
@@ -142,6 +143,14 @@ mock.module("../models/Test.js", {
 mock.module("../models/Sinav.js", {
   defaultExport: { async deleteMany(filtre) { sinavSilmeFiltresi = filtre; } }
 });
+mock.module("../models/GunlukPlan.js", {
+  defaultExport: {
+    async deleteMany(filtre) {
+      assert.deepEqual(filtre, { dersId, kullaniciId });
+      planlar = planlar.filter(plan => !ayniId(plan.dersId, filtre.dersId) || !ayniId(plan.kullaniciId, filtre.kullaniciId));
+    }
+  }
+});
 mock.module("../utils/dosyaIslemleri.js", {
   namedExports: {
     guvenliDosyaSil() {
@@ -191,6 +200,9 @@ beforeEach(() => {
   silinenDersOzetleri = false;
   sinavSilmeFiltresi = null;
   aktifSohbet = null;
+  planlar = ["devam_ediyor", "tamamlandi", "arsivlendi", "bekliyor"]
+    .map(durum => ({ dersId, kullaniciId, durum }));
+  planlar.push({ dersId: new mongoose.Types.ObjectId(), kullaniciId }, { dersId, kullaniciId: digerKullaniciId });
 });
 
 test("aktif materyal işlemi varken ders silme 409 ile reddedilir", async () => {
@@ -208,6 +220,7 @@ test("aktif materyal işlemi varken ders silme 409 ile reddedilir", async () => 
 
 test("kullanıcı tarafından silinmesi istenen onaylanmış ders ve ilişkili kayıtlar silinir", async () => {
   const res = responseMock();
+  const korunanPlanlar = planlar.slice(-2);
 
   await dersSil(istek(), res);
 
@@ -221,6 +234,7 @@ test("kullanıcı tarafından silinmesi istenen onaylanmış ders ve ilişkili k
   assert.equal(silinenMesajlar, true);
   assert.equal(silinenDersOzetleri, true);
   assert.deepEqual(sinavSilmeFiltresi, { dersId, kullaniciId });
+  assert.deepEqual(planlar, korunanPlanlar);
 });
 
 test("aktif asistan yanıtı varken ders silme kilidi bırakılır ve veriler korunur", async () => {

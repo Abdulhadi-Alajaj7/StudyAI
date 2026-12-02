@@ -68,7 +68,7 @@ export const yanlislariGetir = async (kullaniciId, { dersId, konuId, konuIds, du
     }));
 };
 
-export const tekrarTestiOlustur = async (kullaniciId, dersId, soruIds, planGorevi, anaPlan) => {
+export const tekrarTestiOlustur = async (kullaniciId, dersId, soruIds, planGorevi, anaPlan, planTestiniKaydet) => {
     const ders = await Ders.findOne({ _id: dersId, kullaniciId, ...(anaPlan && { temizleniyor: { $ne: true } }) }).select("dersAdi").lean();
     if (!ders) return null;
     const gecmis = await soruGecmisiniGetir(kullaniciId, [ders], soruIds);
@@ -87,14 +87,15 @@ export const tekrarTestiOlustur = async (kullaniciId, dersId, soruIds, planGorev
         return { tekrarSoruId: soru._id, metin, secenekler, dogruCevap, aciklama, zorluk, konuId, konuBasligi, kaynaklar: soru.kaynaklar };
     });
 
-    const test = await Test.create({
+    const veri = {
         ...(anaPlan && { _id: planGorevi._id, calismaPlaniId: anaPlan.planId }),
         kullaniciId, dersId, kapsamTuru: "tum_ders", kaynak: "tekrar", zorluk: "karisik",
         soruSayisi: sorular.length, istenenSoruSayisi: sorular.length, sorular,
         kaynakSurumleri: [...kaynakSurumleri.values()],
         ...(planGorevi ? { planGorevId: planGorevi._id } : {}),
-    });
-    if (anaPlan && !await Ders.exists({ _id: dersId, kullaniciId, temizleniyor: { $ne: true } })) {
+    };
+    const test = planTestiniKaydet ? await planTestiniKaydet(veri) : await Test.create(veri);
+    if (anaPlan && !planTestiniKaydet && !await Ders.exists({ _id: dersId, kullaniciId, temizleniyor: { $ne: true } })) {
         await Test.deleteOne({ _id: test._id, kullaniciId, dersId, calismaPlaniId: anaPlan.planId });
         return null;
     }
