@@ -6,6 +6,8 @@ export function planGunu(simdi = new Date()) {
     return `${year}-${month}-${day}`;
 }
 
+export const kalanSinavGunu = (tarih, bugun) => (Date.parse(`${tarih}T00:00:00Z`) - Date.parse(`${bugun}T00:00:00Z`)) / gunMs;
+
 export function enYakinSinavlariBul(sinavlar, bugun) {
     const yakinSinavlar = new Map();
     for (const sinav of sinavlar) {
@@ -13,7 +15,7 @@ export function enYakinSinavlariBul(sinavlar, bugun) {
         const dersId = String(sinav.dersId);
         const onceki = yakinSinavlar.get(dersId);
         if (!onceki || sinav.tarih < onceki.tarih) {
-            const kalanGun = (Date.parse(`${sinav.tarih}T00:00:00Z`) - Date.parse(`${bugun}T00:00:00Z`)) / gunMs;
+            const kalanGun = kalanSinavGunu(sinav.tarih, bugun);
             yakinSinavlar.set(dersId, { tarih: sinav.tarih, kalanGun });
         }
     }

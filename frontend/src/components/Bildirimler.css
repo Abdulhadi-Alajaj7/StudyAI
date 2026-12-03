@@ -1,0 +1,270 @@
+.bildirim-zinciri {
+    --bd-panel: #fff;
+    --bd-kart: #fff;
+    --bd-yuzey: #f7f6fc;
+    --bd-vurgu: #f5f2ff;
+    --bd-kenar: #e4dfef;
+    --bd-metin: #182037;
+    --bd-ikincil: #505c76;
+    --bd-mor: #5835bd;
+    --bd-sinav: #a52d62;
+    --bd-sinav-zemin: #fce6ef;
+    --bd-kart-tonu: #805111;
+    --bd-kart-zemin: #fff0c7;
+    --bd-plan: #663cc4;
+    --bd-plan-zemin: #ede5ff;
+    --bd-hata: #a12647;
+    position: relative;
+    color: var(--bd-metin);
+    color-scheme: light;
+}
+
+.bildirim-zinciri[data-tema="koyu"] {
+    --bd-panel: #131a2a;
+    --bd-kart: #141c2c;
+    --bd-yuzey: #1b2335;
+    --bd-vurgu: #192234;
+    --bd-kenar: #313d56;
+    --bd-metin: #f8faff;
+    --bd-ikincil: #bec9df;
+    --bd-mor: #d5b0ff;
+    --bd-sinav: #ff9ac8;
+    --bd-sinav-zemin: #512741;
+    --bd-kart-tonu: #ffda81;
+    --bd-kart-zemin: #463a24;
+    --bd-plan: #cfabff;
+    --bd-plan-zemin: #392c59;
+    --bd-hata: #ffb2c8;
+    color-scheme: dark;
+}
+
+.bildirim-zinciri :is(button, select, [tabindex]):focus-visible {
+    outline: 2px solid var(--bd-mor);
+    outline-offset: 2px;
+}
+
+.bildirim-zil {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    color: var(--bd-ikincil);
+}
+
+.bildirim-zil:is(:hover, [aria-expanded="true"]) {
+    color: var(--bd-mor);
+    background: var(--bd-vurgu);
+}
+
+.bildirim-zil[aria-expanded="true"] {
+    box-shadow: 0 0 0 1px var(--bd-kenar);
+}
+
+.bildirim-zil > svg { width: 22px; height: 22px; }
+
+.bildirim-rozet {
+    position: absolute;
+    top: -2px;
+    right: -3px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 3px;
+    border-radius: 999px;
+    color: white;
+    background: #c83152;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 18px;
+    box-shadow: 0 0 0 2px var(--bd-panel);
+}
+
+.bildirim-paneli {
+    position: fixed;
+    z-index: 50;
+    top: 73px;
+    right: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: min(466px, calc(100vw - 24px));
+    max-height: calc(100dvh - 85px);
+    padding: 16px;
+    border: 1px solid var(--bd-kenar);
+    border-radius: 20px;
+    background: var(--bd-panel);
+    box-shadow: 0 16px 40px rgb(5 10 27 / 24%);
+}
+
+@media (min-width: 1024px) {
+    .bildirim-paneli {
+        position: absolute;
+        top: calc(100% + 14px);
+        right: -164px;
+    }
+
+    .bildirim-paneli::before {
+        position: absolute;
+        top: -7px;
+        right: 177px;
+        width: 13px;
+        height: 13px;
+        content: "";
+        transform: rotate(45deg);
+        border-top: 1px solid var(--bd-kenar);
+        border-left: 1px solid var(--bd-kenar);
+        border-radius: 2px 0 0;
+        background: var(--bd-panel);
+    }
+}
+
+.bildirim-baslik, .bildirim-ozet, .bildirim-hata {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.bildirim-baslik > svg { width: 25px; height: 25px; color: var(--bd-mor); }
+.bildirim-baslik h2 { flex: 1; font-size: 22px; font-weight: 700; letter-spacing: -.025em; }
+
+.bildirim-ozet, .bildirim-hata {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    min-height: 32px;
+    color: var(--bd-ikincil);
+    font-size: 13px;
+}
+
+.bildirim-metin-dugme, .bildirim-ikon-dugme {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border-radius: 8px;
+}
+
+.bildirim-metin-dugme {
+    min-height: 32px;
+    padding: 3px 5px;
+    color: var(--bd-mor);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.bildirim-metin-dugme svg { width: 17px; height: 17px; }
+.bildirim-ikon-dugme { width: 34px; height: 34px; color: var(--bd-ikincil); }
+.bildirim-ikon-dugme svg { width: 18px; height: 18px; }
+.bildirim-zinciri button:not([aria-disabled="true"]) { cursor: pointer; }
+.bildirim-zinciri button[aria-disabled="true"] { opacity: .55; }
+.bildirim-zinciri :is(.bildirim-metin-dugme, .bildirim-ikon-dugme):hover:not([aria-disabled="true"]) {
+    background: var(--bd-vurgu);
+    color: var(--bd-mor);
+}
+
+.bildirim-sekmeler {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--bd-kenar);
+    border-radius: 11px;
+    background: var(--bd-yuzey);
+}
+
+.bildirim-sekmeler button {
+    min-height: 36px;
+    border-radius: 8px;
+    color: var(--bd-mor);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.bildirim-sekmeler button[aria-selected="true"] {
+    color: white;
+    background: linear-gradient(110deg, #603aea, #4733cd);
+    box-shadow: inset 0 0 0 1px rgb(225 203 255 / 28%), 0 2px 4px rgb(63 42 151 / 19%);
+}
+
+.bildirim-filtre { position: relative; }
+.bildirim-filtre svg { position: absolute; top: 12px; width: 17px; height: 17px; color: var(--bd-ikincil); pointer-events: none; }
+.bildirim-filtre svg:first-child { left: 12px; }
+.bildirim-filtre svg:last-child { right: 12px; }
+.bildirim-filtre select {
+    width: 100%;
+    min-height: 41px;
+    padding: 6px 38px;
+    appearance: none;
+    border: 1px solid var(--bd-kenar);
+    border-radius: 10px;
+    color: var(--bd-metin);
+    background: var(--bd-yuzey);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.bildirim-liste { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-radius: 12px; }
+.bildirim-liste ul, .bildirim-yukleniyor { display: grid; gap: 8px; }
+
+.bildirim-karti {
+    display: grid;
+    grid-template-columns: 51px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 10px;
+    border: 1px solid var(--bd-kenar);
+    border-radius: 13px;
+    background: var(--bd-kart);
+}
+
+.bildirim-karti[data-okundu="false"] { background: var(--bd-vurgu); }
+.bildirim-karti-simge { display: grid; place-items: center; width: 51px; height: 51px; border-radius: 14px; }
+.bildirim-karti-simge svg { width: 26px; height: 26px; }
+.bildirim-karti[data-tur="sinav"] .bildirim-karti-simge { color: var(--bd-sinav); background: var(--bd-sinav-zemin); }
+.bildirim-karti[data-tur="kart_tekrari"] .bildirim-karti-simge { color: var(--bd-kart-tonu); background: var(--bd-kart-zemin); }
+.bildirim-karti[data-tur="calisma_plani"] .bildirim-karti-simge { color: var(--bd-plan); background: var(--bd-plan-zemin); }
+.bildirim-karti-icerik { overflow-wrap: anywhere; }
+.bildirim-karti h3 { margin-bottom: 2px; font-size: 15px; font-weight: 700; }
+.bildirim-karti p { color: var(--bd-ikincil); font-size: 13px; line-height: 1.45; }
+.bildirim-karti .bildirim-ders { font-weight: 600; }
+.bildirim-karti time { display: flex; align-items: center; gap: 5px; margin-top: 6px; color: var(--bd-mor); font-size: 12px; line-height: 1.35; }
+.bildirim-karti time svg { width: 14px; height: 14px; }
+.bildirim-karti-islemler { display: grid; justify-items: center; gap: 2px; }
+.bildirim-karti-islemler .bildirim-ikon-dugme { width: 34px; height: 32px; }
+.bildirim-karti-islemler .bildirim-hedef { background: var(--bd-yuzey); }
+.bildirim-okunmamis-nokta { width: 8px; height: 8px; border-radius: 50%; background: #a15cf6; }
+.bildirim-karti[data-okundu="true"] .bildirim-okunmamis-nokta { visibility: hidden; }
+
+.bildirim-bos {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 24px 12px;
+    border: 1px dashed var(--bd-kenar);
+    border-radius: 12px;
+    text-align: center;
+    font-size: 13px;
+    background: var(--bd-yuzey);
+}
+
+.bildirim-bos p { font-weight: 700; }
+.bildirim-bos span { color: var(--bd-ikincil); }
+.bildirim-bos svg { width: 27px; height: 27px; color: var(--bd-mor); }
+.bildirim-hata { padding: 4px 8px; border: 1px solid var(--bd-kenar); border-radius: 10px; color: var(--bd-hata); }
+.bildirim-iskelet { min-height: 83px; border: 1px solid var(--bd-kenar); border-radius: 12px; background: var(--bd-yuzey); }
+.bildirim-iskelet::before { display: block; width: 43%; height: 10px; margin: 15px 14px; border-radius: 5px; background: var(--bd-kenar); content: ""; }
+
+@media (max-width: 480px) {
+    .bildirim-paneli { padding: 12px; gap: 10px; }
+    .bildirim-karti { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 8px; }
+    .bildirim-karti-simge { width: 40px; height: 40px; border-radius: 11px; }
+    .bildirim-karti-simge svg { width: 21px; height: 21px; }
+    .bildirim-karti-islemler .bildirim-ikon-dugme { width: 40px; height: 38px; }
+}
+
+@media (max-height: 420px) {
+    .bildirim-paneli { padding: 10px; gap: 6px; }
+    .bildirim-sekmeler button { min-height: 30px; }
+    .bildirim-filtre select { min-height: 35px; }
+    .bildirim-filtre svg { top: 9px; }
+}

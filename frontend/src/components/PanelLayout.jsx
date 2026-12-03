@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import api from "../api";
+import Bildirimler from "./Bildirimler.jsx";
 
 import {
     AcademicCapIcon,
@@ -12,7 +13,6 @@ import {
     SparklesIcon,
     MoonIcon,
     SunIcon,
-    BellIcon,
     MagnifyingGlassIcon,
     ExclamationCircleIcon,
     CheckBadgeIcon,
@@ -42,6 +42,11 @@ function PanelLayout() {
         localStorage.setItem("studyai-theme", isDark ? "dark" : "light");
     }, [isDark]);
     const [profilMenuAcik, setProfilMenuAcik] = useState(false);
+    const [bildirimAcik, setBildirimAcik] = useState(false);
+    const bildirimPaneliniAyarla = useCallback(acik => {
+        if (acik) setProfilMenuAcik(false);
+        setBildirimAcik(acik);
+    }, []);
     const [sidebarAcik, setSidebarAcik] = useState(true);
     const [mobilMenuAcik, setMobilMenuAcik] = useState(false);
     const [kullanici, setKullanici] = useState(null);
@@ -126,6 +131,7 @@ function PanelLayout() {
     };
 
     const gorunenIsim = kullanici?.kullaniciAdi || "Kullanıcı";
+    const kullaniciId = kullanici?.id ?? kullanici?._id;
     const basHarfler = getInitials(kullanici?.kullaniciAdi);
 
     const cikisYap = async () => {
@@ -437,7 +443,10 @@ function PanelLayout() {
                     <button
                         type="button"
                         ref={mobilMenuButonuRef}
-                        onClick={() => setMobilMenuAcik(true)}
+                        onClick={() => {
+                            setBildirimAcik(false);
+                            setMobilMenuAcik(true);
+                        }}
                         aria-label="Menüyü aç"
                         aria-controls="panel-sidebar"
                         aria-expanded={mobilMenuAcik}
@@ -527,41 +536,8 @@ function PanelLayout() {
                         </button>
 
 
-                        {/* Notification */}
-                        <button
-                            type="button"
-                            className={`
-                                relative
-                                w-10 h-10
-                                rounded-full
-                                flex items-center justify-center
-                                transition-colors
-
-                                ${
-                                    isDark
-                                        ? "hover:bg-[#162137] text-[#A7B0C2]"
-                                        : "hover:bg-[#F8F7FC] text-[#64748B]"
-                                }
-                            `}
-                        >
-                            <BellIcon className="w-[22px] h-[22px]" />
-
-                            <span
-                                className={`
-                                    absolute top-2.5 right-2.5
-                                    w-2 h-2
-                                    rounded-full
-                                    bg-[#EF4444]
-                                    border-2
-
-                                    ${
-                                        isDark
-                                            ? "border-[#0F182A]"
-                                            : "border-white"
-                                    }
-                                `}
-                            />
-                        </button>
+                        <Bildirimler key={kullaniciId} kullaniciId={kullaniciId} isDark={isDark}
+                            acik={bildirimAcik && !profilMenuAcik && !mobilMenuAcik} setAcik={bildirimPaneliniAyarla} />
 
 
                         {/* Separator */}
@@ -584,9 +560,10 @@ function PanelLayout() {
                             {/* User Button */}
                             <button
                                 type="button"
-                                onClick={() =>
-                                    setProfilMenuAcik(!profilMenuAcik)
-                                }
+                                onClick={() => {
+                                    setBildirimAcik(false);
+                                    setProfilMenuAcik(!profilMenuAcik);
+                                }}
                                 className={`
                                     flex items-center gap-3
                                     rounded-[10px]

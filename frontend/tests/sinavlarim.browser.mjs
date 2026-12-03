@@ -38,6 +38,7 @@ const apiTaklidi = {
                 res.end(JSON.stringify(veri));
             };
             if (req.url === "/api/auth/profil") return yanit(200, { kullanici: { id: dersler[0]._id, kullaniciAdi: "Test Öğrencisi", email: "test@example.test" } });
+            if (req.url === "/api/bildirimler/senkronize") return yanit(200, { kullaniciId: dersler[0]._id, bildirimler: [], okunmamisSayisi: 0 });
             if (kaynak !== "sinavlar") return yanit(404, { hata: "Uç nokta bulunamadı." });
             if (hata === req.method) {
                 hata = "";
@@ -74,7 +75,8 @@ try {
     await vite.listen();
     const origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
     browser = spawn(chrome, ["--headless=new", "--disable-gpu", "--disable-background-networking", "--disable-component-update",
-        "--disable-sync", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profil}`, "about:blank"],
+        "--disable-sync", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profil}`, "about:blank",
+        ...(process.env.STUDYAI_TEST_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [])],
     { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
     const url = await new Promise((ok, fail) => {
         const zaman = setTimeout(() => fail(new Error("Chromium başlatılamadı.")), 15_000);

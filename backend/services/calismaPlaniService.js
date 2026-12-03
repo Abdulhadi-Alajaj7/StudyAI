@@ -440,7 +440,7 @@ const hedefHaritadaVarMi = (plan, harita) => anaPlan(plan)
     ? harita?.anaKonular.some(ana => ana.konuId === plan.konuId)
     : altKonular(harita).some(alt => alt.konuId === plan.konuId);
 
-export function aktifPlanOzetiniSec(planlar, hazirHaritalar, bugun) {
+export function* devamEdilebilirPlanlariSec(planlar, hazirHaritalar, bugun) {
     const uygunHaritalar = new Map();
     for (const plan of planlar) {
         if (plan.gun !== bugun || aktifGun(plan) !== bugun) continue;
@@ -450,14 +450,21 @@ export function aktifPlanOzetiniSec(planlar, hazirHaritalar, bugun) {
         }
         const gorevler = plan.gorevler ?? [];
         const ilerleme = planIlerlemesiniHesapla(gorevler, anaPlan(plan));
-        if (ilerleme.durum === "tamamlandi" || !gorevler.some(gorev => !gorev.kullanilamaz && !sonDurum(gorev)) ||
+        const bekleyenAdim = gorevler.filter(gorev => !gorev.kullanilamaz && !sonDurum(gorev)).length;
+        if (ilerleme.durum === "tamamlandi" || !bekleyenAdim ||
             !hedefHaritadaVarMi(plan, uygunHaritalar.get(dersId))) continue;
-        return {
-            _id: plan._id, dersId: plan.dersId, konuAdi: plan.konuAdi, yuzde: ilerleme.yuzde, durum: ilerleme.durum,
-            gorevler: gorevler.map(({ _id, tur, durum, kullanilamaz }) => ({ _id, tur, durum, kullanilamaz })),
-        };
+        yield { plan, ilerleme, bekleyenAdim };
     }
-    return null;
+}
+
+export function aktifPlanOzetiniSec(planlar, hazirHaritalar, bugun) {
+    const ilk = devamEdilebilirPlanlariSec(planlar, hazirHaritalar, bugun).next().value;
+    if (!ilk) return null;
+    const { plan, ilerleme } = ilk;
+    return {
+        _id: plan._id, dersId: plan.dersId, konuAdi: plan.konuAdi, yuzde: ilerleme.yuzde, durum: ilerleme.durum,
+        gorevler: plan.gorevler.map(({ _id, tur, durum, kullanilamaz }) => ({ _id, tur, durum, kullanilamaz })),
+    };
 }
 
 export async function planlariListele(kullaniciId) {

@@ -6,7 +6,7 @@ import DersOzeti from "../models/DersOzeti.js";
 import CalismaKarti from "../models/CalismaKarti.js";
 import { mevcutDersFiltresi } from "../utils/mevcutDersFiltresi.js";
 import { planGunu } from "../utils/calismaPlaniOnceligi.js";
-import { tekrarVadesiKosulu } from "./aralikliTekrarService.js";
+import { dersTekrariSayimAsamalari } from "./aralikliTekrarService.js";
 import { aktifPlanOzetiniSec } from "./calismaPlaniService.js";
 import { konuAnaliziniGetir, testIstatistikleriniGetir } from "./ilerlemeService.js";
 import { derslerinSinavlariniGetir } from "./sinavService.js";
@@ -18,16 +18,12 @@ async function kartOzetiniGetir(filtre, simdi) {
     // Mongoose aggregation filtrelerini otomatik dönüştürmez.
     const kullaniciId = new mongoose.Types.ObjectId(filtre.kullaniciId);
     const dersIds = filtre.dersId.$in.map(id => new mongoose.Types.ObjectId(id));
-    const vade = tekrarVadesiKosulu(simdi);
     const [sonuc] = await CalismaKarti.aggregate([
         { $match: { kullaniciId, dersId: { $in: dersIds } } },
         { $project: { dersId: 1, konuBasligi: 1, sonrakiTekrarTarihi: 1,
             tarih: { $ifNull: ["$sonDegerlendirmeTarihi", "$sonTekrarTarihi"] } } },
         { $facet: {
-            tekrarlar: [
-                { $match: { sonrakiTekrarTarihi: vade } },
-                { $group: { _id: "$dersId", sayi: { $sum: 1 } } },
-            ],
+            tekrarlar: dersTekrariSayimAsamalari(simdi),
             degerlendirmeler: [
                 { $match: { tarih: { $type: "date" } } },
                 { $sort: { tarih: -1, _id: -1 } },

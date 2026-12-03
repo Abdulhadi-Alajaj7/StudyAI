@@ -72,7 +72,8 @@ function SinavKarti({ sinav, ders, bugun, isDark, onIslem }) {
         onIslem({ tur, sinav, tetikleyici: islemDugmesi.current });
     }
 
-    return <article className="sinav-karti">
+    return <article className="sinav-karti scroll-mt-24 focus-visible:outline-2 focus-visible:outline-indigo-500"
+        id={`sinav-${sinav._id}`} tabIndex={-1} aria-label={`${ders?.dersAdi} ${sinavTurleri[sinav.tur]} sınavı`}>
         <DersGorunumSimgesi renk={ders?.renk} simge={ders?.simge} isDark={isDark} className="sinav-ders-simge" />
         <div className="sinav-karti-icerik">
             <div className="sinav-karti-baslik">
@@ -105,6 +106,12 @@ function SinavKarti({ sinav, ders, bugun, isDark, onIslem }) {
 }
 
 export default function Sinavlarim() {
+    const { hash, key } = useLocation();
+    const hedef = /^#sinav-([a-f\d]{24})$/i.exec(hash)?.[1];
+    return <SinavlarimIcerigi key={hedef ? key : "sinav-listesi"} hedef={hedef} />;
+}
+
+function SinavlarimIcerigi({ hedef }) {
     const { isDark } = useOutletContext();
     const { state } = useLocation();
     const [veri, setVeri] = useState(bosVeri);
@@ -123,12 +130,24 @@ export default function Sinavlarim() {
         sinavlariGetir(istek.signal).then((sonuc) => {
             if (istek.signal.aborted) return;
             setVeri(sonuc);
+            const hedefSinav = hedef && sonuc.sinavlar.find(sinav => sinav._id === hedef);
+            if (hedefSinav) {
+                setSekme(kalanSinavGunu(hedefSinav.tarih, istanbulGunu()) < 0 ? "gecmis" : "yaklasan");
+                setTakvimSecimi(hedefSinav.tarih);
+            }
             setYukleme((onceki) => ({ ...onceki, durum: "hazir" }));
         }).catch((hata) => {
             if (!istek.signal.aborted) setYukleme((onceki) => ({ ...onceki, durum: "hata", mesaj: hata.kullaniciMesaji }));
         });
         return () => istek.abort();
-    }, [yukleme.deneme]);
+    }, [hedef, yukleme.deneme]);
+
+    useEffect(() => {
+        if (!hedef || yukleme.durum !== "hazir") return;
+        const kart = document.getElementById(`sinav-${hedef}`);
+        kart?.scrollIntoView({ block: "nearest" });
+        kart?.focus({ preventScroll: true });
+    }, [hedef, yukleme.durum]);
 
     useEffect(() => {
         let zamanlayici;

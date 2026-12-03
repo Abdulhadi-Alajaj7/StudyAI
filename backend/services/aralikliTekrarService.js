@@ -6,7 +6,7 @@ const SAAT_FARKI = new Intl.DateTimeFormat("en", {
     timeZone: "Europe/Istanbul", timeZoneName: "longOffset",
 });
 
-const gunBaslangici = (tarih, eklenecekGun = 0) => {
+export const istanbulGunBaslangici = (tarih, eklenecekGun = 0) => {
     const { year, month, day } = Object.fromEntries(TAKVIM.formatToParts(tarih).map(({ type, value }) => [type, Number(value)]));
     const geceYarisi = Date.UTC(year, month - 1, day + eklenecekGun);
     const saatFarki = SAAT_FARKI.formatToParts(geceYarisi).find(parca => parca.type === "timeZoneName").value;
@@ -21,7 +21,7 @@ export const tekrarPlaniOlustur = (ardisikKolaySayisi, zorluk, simdi) => {
     if (listedenCikarilacakMi(ardisikKolaySayisi, zorluk)) return tekrarPlaniSifirla();
     return {
         zorluk, ardisikKolaySayisi: zorluk === "kolay" ? 1 : 0, sonTekrarTarihi: simdi,
-        sonrakiTekrarTarihi: gunBaslangici(simdi, GUNLER[zorluk])
+        sonrakiTekrarTarihi: istanbulGunBaslangici(simdi, GUNLER[zorluk])
     };
 };
 
@@ -36,16 +36,21 @@ export const tekrarSecenekleriyleKart = (kart) => ({
 });
 
 const tekrarVadesiGeldiMi = (kart, yarin) => kart.sonrakiTekrarTarihi != null && kart.sonrakiTekrarTarihi < yarin;
-export const tekrarVadesiKosulu = (simdi) => ({ $ne: null, $lt: gunBaslangici(simdi, 1) });
+export const tekrarVadesiKosulu = (simdi) => ({ $ne: null, $lt: istanbulGunBaslangici(simdi, 1) });
+
+export const dersTekrariSayimAsamalari = (simdi) => [
+    { $match: { sonrakiTekrarTarihi: tekrarVadesiKosulu(simdi) } },
+    { $group: { _id: "$dersId", sayi: { $sum: 1 } } },
+];
 
 export const bekleyenTekrarSayisiniHesapla = (kartlar, simdi) => {
-    const yarin = gunBaslangici(simdi, 1);
+    const yarin = istanbulGunBaslangici(simdi, 1);
     return kartlar.filter(kart => tekrarVadesiGeldiMi(kart, yarin)).length;
 };
 
 export const gunlukTekrarlariGetir = async (KartModel, filtre, simdi) => {
-    const bugun = gunBaslangici(simdi);
-    const yarin = gunBaslangici(simdi, 1);
+    const bugun = istanbulGunBaslangici(simdi);
+    const yarin = istanbulGunBaslangici(simdi, 1);
     const kayitlar = await KartModel.find({
         ...filtre,
         sonrakiTekrarTarihi: { $ne: null },

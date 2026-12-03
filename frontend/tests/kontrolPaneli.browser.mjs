@@ -71,9 +71,10 @@ const apiTaklidi = {
             };
             istekler.push([req.method, pathname, Object.fromEntries(url.searchParams)]);
             if (pathname === "/api/auth/profil") return yanit({ kullanici: { id: ilk, kullaniciAdi: "Deneme Öğrencisi", email: "test@example.test" } });
+            if (pathname === "/api/bildirimler/senkronize") return yanit({ kullaniciId: ilk, bildirimler: [], okunmamisSayisi: 0 });
             if (pathname === "/api/kontrol-paneli") {
                 if (ilkIstek) { await bekle(550); ilkIstek = false; }
-                if (hataVer) { hataVer = false; return yanit({ hata: "Geçici hata." }, 503); }
+                if (hataVer) return yanit({ hata: "Geçici hata." }, 503);
                 return yanit(bosHesap ? bos : ornek);
             }
             if (pathname === "/api/dersler") return yanit({ dersler: bosHesap ? [] : dersler });
@@ -131,7 +132,8 @@ try {
     await vite.listen();
     const origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
     chromium = spawn(tarayici, ["--headless=new", "--disable-gpu", "--disable-background-networking", "--no-first-run",
-        "--remote-debugging-port=0", `--user-data-dir=${profil}`, "about:blank"],
+        "--remote-debugging-port=0", `--user-data-dir=${profil}`, "about:blank",
+        ...(process.env.STUDYAI_TEST_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [])],
     { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
     const url = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("Chromium başlatılamadı.")), 15000);
@@ -291,6 +293,7 @@ try {
     hataVer = true;
     await ac("light");
     await metin(".kp-hata", "bir sorun oluştu");
+    hataVer = false;
     await tikla(".kp-hata button", "Tekrar Dene");
     await metin(".kp-karsilama h2", "Öğrenme yolculuğun burada başlıyor.");
     await metin(".kp-olcum-metin", "Henüz Veri Yok");
@@ -300,7 +303,7 @@ try {
     await metin("[aria-labelledby=kp-gecmis]", "Henüz çalışma geçmişin bulunmuyor.");
     assert.equal(await degerlendir("document.querySelectorAll('.recharts-wrapper, .kp-tekrarlar a').length"), 0);
     assert.equal(await degerlendir("document.querySelector('.kp-karsilama .kp-dugme').getAttribute('href')"), "/panel/dersler/yeni");
-    assert.ok(istekler.every(([method]) => method === "GET"));
+    assert.ok(istekler.filter(([, yol]) => yol !== "/api/bildirimler/senkronize").every(([method]) => method === "GET"));
     assert.deepEqual(konsolHatalari, []);
     console.log("Kontrol Paneli Chromium senaryoları başarılı.");
 } finally {
