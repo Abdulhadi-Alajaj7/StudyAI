@@ -93,6 +93,11 @@ function gorevTamamla(gorev, tarih, kayitId) {
     if (kayitId) gorev.tamamlayanKayitId = kayitId;
 }
 
+function gorevAtla(gorev, tarih) {
+    gorev.durum = "atlandi";
+    gorev.atlanmaTarihi = tarih;
+}
+
 function aktifligiGuncelle(plan) {
     if (!plan.gorevler.every(gorev => gorev.kullanilamaz || sonDurum(gorev))) return;
     if (anaPlan(plan)) plan.aktifDersGunu = undefined;
@@ -539,17 +544,19 @@ export async function gorevTamamlanmasiniKontrolEt(kullaniciId, planId, gorevId,
                     await devamEdenTestiBul(plan, gorev) || (await planYanlislariniGetir(plan, kaynak)).length)) {
                     throw new PlanHatasi("Bu adım şu anda atlanamaz.", 409);
                 }
-                gorev.durum = "atlandi";
-                gorev.atlanmaTarihi = simdi;
+                gorevAtla(gorev, simdi);
             } else if (gorev.tur === "kart") {
                 const kartlar = await CalismaKarti.find({
                     kullaniciId, dersId: plan.dersId,
                     konuId: { $in: [plan.konuId, ...kaynak.ana.altKonular.map(alt => alt.konuId)] },
                     sonDegerlendirmeTarihi: { $gte: gorev.baslamaTarihi },
-                }).select("_id sonDegerlendirmeTarihi").lean();
-                if (!kartlar.length) throw new PlanHatasi("Bu adımı tamamlamak için en az bir kartı Zor, Orta veya Kolay olarak değerlendir.", 409);
-                gorev.degerlendirilenIds = [...new Set(kartlar.map(kart => String(kart._id)))];
-                gorevTamamla(gorev, simdi);
+                }).select("_id").lean();
+                if (kartlar.length) {
+                    gorev.degerlendirilenIds = kartlar.map(kart => String(kart._id));
+                    gorevTamamla(gorev, simdi);
+                } else {
+                    gorevAtla(gorev, simdi);
+                }
             } else if (gorev.tur === "ozet") {
                 const ozet = await kayitliDersOzetiniGetir({
                     kullaniciId, dersId: plan.dersId, konuId: plan.konuId, tur: "konu", uzunluk: "orta",

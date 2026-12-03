@@ -407,8 +407,8 @@ function CalismaTamamlama({ plan, isDark }) {
 function PlanAdimi({ plan, gorev, isDark, mesgul, tamamla, atla, testBaslat, testeGit, bitir }) {
     const [sonucuGoster, setSonucuGoster] = useState(gorev.tur === "adaptif");
     const kapsam = useMemo(() => ({
-        konuId: plan.konuId, konuAdi: plan.konuAdi, altKonular: plan.altKonular ?? [], baslamaTarihi: gorev.baslamaTarihi,
-    }), [plan.konuId, plan.konuAdi, plan.altKonular, gorev.baslamaTarihi]);
+        konuId: plan.konuId, konuAdi: plan.konuAdi, altKonular: plan.altKonular ?? [],
+    }), [plan.konuId, plan.konuAdi, plan.altKonular]);
     const baglanti = useMemo(() => ({ plan: plan._id, gorev: gorev._id }), [plan._id, gorev._id]);
     const aktif = plan.aktif && gorev.durum === "devam_ediyor";
 
@@ -433,13 +433,12 @@ function PlanAdimi({ plan, gorev, isDark, mesgul, tamamla, atla, testBaslat, tes
                 {!dersteKartVar && <Link to={dersDetayYolu(plan.dersId, "calisma-kartlari")} className={birincil}>
                     <PlusIcon className="size-5" aria-hidden="true" />Kart Oluşturmaya Git
                 </Link>}
-                <button type="button" className={ikincilDugme} disabled={mesgul} onClick={atla}>Bu Adımı Geç</button>
+                <button type="button" className={ikincilDugme} disabled={mesgul} onClick={tamamla}>Bu Adımı Geç</button>
             </div>
         </AdimPaneli>}
-        planEylemleri={({ degerlendirildi, kaydediliyor, filtredeKartVar }) => <div className="flex flex-wrap items-center gap-2">
-            {(filtredeKartVar || degerlendirildi) && <button type="button" className={birincil} disabled={mesgul || kaydediliyor || !degerlendirildi}
-                onClick={tamamla}>Kart Tekrarını Tamamla</button>}
-            {!degerlendirildi && <button type="button" className={ikincilDugme} disabled={mesgul || kaydediliyor} onClick={atla}>Bu Adımı Geç</button>}
+        planEylemleri={({ kaydediliyor }) => <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={birincil} disabled={mesgul || kaydediliyor}
+                onClick={tamamla}>Kart Tekrarını Tamamla</button>
         </div>} />;
     if (gorev.tur === "yanlis" && !plan.devamEdenTestId) return <YanlislarIcerigi planGorevi={{ plan, gorev }}
         planEylemleri={() => <AdimPaneli isDark={isDark} simge={CheckCircleIcon} olumlu baslik="Tekrar Edilecek Yanlış Soru Yok"

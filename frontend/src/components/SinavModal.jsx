@@ -3,7 +3,7 @@ import {
     AcademicCapIcon, ArrowPathIcon, BellIcon, CalendarDaysIcon, ClipboardDocumentListIcon, ClockIcon,
     DocumentTextIcon, ExclamationTriangleIcon, InformationCircleIcon, PlusIcon, XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { formTarihiniOku, formTarihiniYaz, sinavNotSiniri, sinavTurleri } from "../utils/sinavYardimcilari.mjs";
+import { formTarihiniOku, formTarihiniYaz, hatirlatmaGunleri, sinavNotSiniri, sinavTurleri } from "../utils/sinavYardimcilari.mjs";
 import { SinavDersSecici, SinavHatirlatmaSecici, SinavTarihSecici } from "./SinavFormSecicileri";
 
 const turSimgeleri = { vize: ClipboardDocumentListIcon, final: AcademicCapIcon, butunleme: ArrowPathIcon, quiz: DocumentTextIcon };
@@ -61,8 +61,7 @@ export function SinavFormModal({ sinav, dersler, bugun, sinavGunleri, onKaydet, 
         tarih: formTarihiniYaz(sinav?.tarih ?? bugun),
         saat: sinav?.saat ?? "",
         notlar: sinav?.notlar ?? "",
-        hatirlaticiAktif: sinav?.hatirlaticiAktif ?? true,
-        hatirlaticiGun: sinav?.hatirlaticiGun ?? 1,
+        hatirlaticiGun: hatirlatmaGunleri.some(([gun]) => gun === sinav?.hatirlaticiGun) ? sinav.hatirlaticiGun : 1,
     }));
     const [hatalar, setHatalar] = useState({});
     const [hata, setHata] = useState("");
@@ -103,7 +102,7 @@ export function SinavFormModal({ sinav, dersler, bugun, sinavGunleri, onKaydet, 
         islemVar.current = true;
         setMesgul(true);
         try {
-            await onKaydet({ ...form, tarih, saat, hatirlaticiGun: form.hatirlaticiAktif ? form.hatirlaticiGun : null });
+            await onKaydet({ ...form, tarih, saat });
         } catch (istekHatasi) {
             const alanHatalari = istekHatasi.response?.data?.alanHatalari ?? {};
             setHatalar(alanHatalari);
@@ -173,15 +172,12 @@ export function SinavFormModal({ sinav, dersler, bugun, sinavGunleri, onKaydet, 
                             <div className="sinav-hatirlatici-baslik">
                                 <BellIcon aria-hidden="true" />
                                 <div>
-                                    <label htmlFor="sinav-hatirlatici">Sınav Hatırlatıcısı</label>
-                                    <p className="sinav-yardim" id="sinav-hatirlatici-yardim">Şimdilik yalnızca hatırlatma tercihin kaydedilir.</p>
+                                    <label htmlFor="sinav-hatirlatma-gunu">Sınav Hatırlatıcısı</label>
+                                    <p className="sinav-yardim" id="sinav-hatirlatici-yardim">Sınavından seçtiğin süre önce sistem içi bildirim alırsın.</p>
                                 </div>
-                                <input id="sinav-hatirlatici" className="sinav-anahtar" type="checkbox" role="switch"
-                                    aria-describedby="sinav-hatirlatici-yardim" checked={form.hatirlaticiAktif}
-                                    onChange={(event) => degistir("hatirlaticiAktif", event.target.checked)} />
                             </div>
-                            {form.hatirlaticiAktif && <SinavHatirlatmaSecici deger={form.hatirlaticiGun} disabled={mesgul}
-                                alanDurumu={alanDurumu("hatirlaticiGun")} onSec={(gun) => degistir("hatirlaticiGun", gun)} />}
+                            <SinavHatirlatmaSecici deger={form.hatirlaticiGun} disabled={mesgul}
+                                alanDurumu={alanDurumu("hatirlaticiGun", "sinav-hatirlatici-yardim")} onSec={(gun) => degistir("hatirlaticiGun", gun)} />
                             <AlanHatasi alan="hatirlaticiGun" hatalar={hatalar} />
                         </div>
                     </fieldset>

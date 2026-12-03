@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import Ders from "../models/Ders.js";
 import Sinav from "../models/Sinav.js";
-import { sinavVerisiniDogrula } from "../utils/sinavDogrulama.js";
+import { sinavHatirlatmaGunu, sinavVerisiniDogrula } from "../utils/sinavDogrulama.js";
 
 export class SinavHatasi extends Error {
     constructor(durum, mesaj, alanHatalari) {
@@ -88,7 +88,9 @@ export async function sinavGuncelle(kullaniciId, sinavId, girdi) {
         if (!sinav) throw bulunamadi();
         if (!sinav.dersId.equals(veri.dersId) && !await dersiSinavYaziminaAl(kullaniciId, sinav.dersId, session)) throw bulunamadi();
         await hedefDersiDogrula(kullaniciId, veri.dersId, session);
-        sinav.set(veri);
+        sinav.set({
+            ...veri, hatirlaticiGun: girdi?.hatirlaticiGun ?? sinavHatirlatmaGunu(sinav.hatirlaticiGun),
+        });
         await sinav.save({ session });
         return sinav;
     });

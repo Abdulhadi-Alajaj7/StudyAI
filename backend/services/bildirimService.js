@@ -6,7 +6,7 @@ import GunlukPlan from "../models/GunlukPlan.js";
 import KonuHaritasi from "../models/KonuHaritasi.js";
 import { kalanSinavGunu, planGunu } from "../utils/calismaPlaniOnceligi.js";
 import { mevcutDersFiltresi } from "../utils/mevcutDersFiltresi.js";
-import { sinavSaatiGecerliMi, sinavTarihiGecerliMi } from "../utils/sinavDogrulama.js";
+import { HATIRLATMA_GUNLERI, sinavHatirlatmaGunu, sinavSaatiGecerliMi, sinavTarihiGecerliMi } from "../utils/sinavDogrulama.js";
 import { dersTekrariSayimAsamalari, istanbulGunBaslangici } from "./aralikliTekrarService.js";
 import { devamEdilebilirPlanlariSec } from "./calismaPlaniService.js";
 import { derslerinSinavlariniGetir } from "./sinavService.js";
@@ -14,6 +14,7 @@ import { derslerinSinavlariniGetir } from "./sinavService.js";
 const saklamaSuresi = 30 * 86_400_000;
 const temizlemeAni = tarih => new Date(tarih.getTime() + saklamaSuresi);
 const sinavAdlari = { vize: "Vize", final: "Final", butunleme: "Bütünleme", quiz: "Quiz" };
+const enUzunHatirlatma = Math.max(...HATIRLATMA_GUNLERI);
 const listeAlanlari = "dersId kaynakId tur baslik mesaj tarih saat okundu okunmaTarihi";
 const karsilastir = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
@@ -28,10 +29,10 @@ function sinavBildiriminiHazirla(sinav, bugun, simdi) {
     const { _id: kaynakId, dersId, tarih, tur } = sinav;
     if (!sinavTarihiGecerliMi(tarih) || !Object.hasOwn(sinavAdlari, tur)) return null;
     const kalan = kalanSinavGunu(tarih, bugun);
-    if (kalan < 0 || kalan > 7) return null;
+    const hatirlatmaGunu = sinavHatirlatmaGunu(sinav.hatirlaticiGun);
+    if (kalan < 0 || kalan > hatirlatmaGunu) return null;
     const saat = sinavSaatiGecerliMi(sinav.saat) ? sinav.saat : "";
-    const asama = kalan >= 4 ? 7 : kalan >= 2 ? 3 : kalan;
-    const sonrakiAsama = asama === 7 ? 3 : asama === 3 ? 1 : asama - 1;
+    const asama = kalan === 0 ? 0 : hatirlatmaGunu;
     const ad = sinavAdlari[tur];
     let baslik = "Sınavın yaklaşıyor!";
     let mesaj = `${ad} sınavına ${kalan} gün kaldı.`;
@@ -45,7 +46,7 @@ function sinavBildiriminiHazirla(sinav, bugun, simdi) {
     return {
         tur: "sinav", dersId, kaynakId, tarih, saat, baslik, mesaj,
         bildirimAnahtari: `sinav:${kaynakId}:${tarih}:${asama}`,
-        gecerlilikTarihi: istanbulGunBaslangici(simdi, kalan - sonrakiAsama),
+        gecerlilikTarihi: istanbulGunBaslangici(simdi, kalan || 1),
     };
 }
 
@@ -61,8 +62,8 @@ async function kaynakBildirimleriniHazirla(kullaniciId, dersIds, simdi, session)
     const filtre = { kullaniciId, dersId: { $in: dersIds } };
     // MongoDB aynı transaction oturumunda paralel komut yürütmez.
     const sinavlar = await derslerinSinavlariniGetir(kullaniciId, dersIds, bugun, {
-        tariheKadar: planGunu(istanbulGunBaslangici(simdi, 7)),
-        alanlar: "dersId tarih saat tur", session,
+        tariheKadar: planGunu(istanbulGunBaslangici(simdi, enUzunHatirlatma)),
+        alanlar: "dersId tarih saat tur hatirlaticiGun", session,
     });
     const [vade, gruplama] = dersTekrariSayimAsamalari(simdi);
     const tekrarlar = await CalismaKarti.aggregate([

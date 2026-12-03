@@ -298,9 +298,15 @@ test("Yeni plan yaşam döngüsü ve eski alt konu kayıtları sahiplik ve gerç
     kayitliOzet = { _id: id(), kaynakSurumleri: [{ materyalId, aktifIslemeId: surumId }] };
     const kartAdimi = await gorevTamamlanmasiniKontrolEt(kullaniciId, yeniId, yeniOzet, true);
     assert.equal(kartAdimi.gorevler[1].durum, "devam_ediyor");
-    await assert.rejects(() => gorevTamamlanmasiniKontrolEt(kullaniciId, yeniId, yeniKart, true), { status: 409 });
-    const yanlisAdimi = await gorevTamamlanmasiniKontrolEt(kullaniciId, yeniId, yeniKart, false, true);
+    const ilkTekrarTarihi = kart.sonrakiTekrarTarihi;
+    const yanlisAdimi = await gorevTamamlanmasiniKontrolEt(kullaniciId, yeniId, yeniKart, true);
     assert.equal(yanlisAdimi.gorevler[1].durum, "atlandi");
+    assert.equal(yanlisAdimi.gorevler[1].tamamlanmaTarihi, undefined);
+    assert.equal(yanlisAdimi.gorevler[1].degerlendirilenIds, undefined);
+    assert.equal(yanlisAdimi.gorevler[2].durum, "devam_ediyor");
+    assert.equal((await planGetir(kullaniciId, yeniId)).gorevler[2].durum, "devam_ediyor");
+    assert.equal(kart.sonrakiTekrarTarihi, ilkTekrarTarihi);
+    assert.equal(kart.sonDegerlendirmeTarihi, undefined);
     assert.equal(yanlisAdimi.tamamlanan, 1);
     assert.equal(yanlisAdimi.atlanan, 1);
     assert.equal(yanlisAdimi.yuzde, 50);

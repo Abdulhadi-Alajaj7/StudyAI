@@ -115,6 +115,9 @@ test("Sınav API'si sahiplik, tarih doğrulaması, CRUD ve hatırlatma tercihler
     assert.equal(ilk.saat, "");
     assert.equal(ilk.notlar, "Derslik 42");
     assert.equal(ilk.hatirlaticiGun, 0);
+    assert.equal(final.hatirlaticiGun, 1);
+    assert.equal(Object.hasOwn(ilk, "hatirlaticiAktif"), false);
+    assert.equal(Object.hasOwn(sinavlar.get(ilk._id), "hatirlaticiAktif"), false);
     assert.equal(ilk.kullaniciId, String(ogrenci));
     assert.ok(ilk.createdAt && ilk.updatedAt);
     assert.equal((await istek("GET", 200)).sinavlar.length, 2);
@@ -127,12 +130,20 @@ test("Sınav API'si sahiplik, tarih doğrulaması, CRUD ve hatırlatma tercihler
     const guncel = await istek("PUT", 200, { id: ilk._id, veri: istekVerisi(ikinci, {
         tur: "quiz", tarih: "2028-03-01", saat: "23:59", hatirlaticiAktif: false, hatirlaticiGun: 7,
     }) });
-    assert.equal(guncel.sinav.hatirlaticiGun, null);
-    assert.equal(guncel.sinav.hatirlaticiAktif, false);
+    assert.equal(guncel.sinav.hatirlaticiGun, 7);
+    assert.equal(Object.hasOwn(guncel.sinav, "hatirlaticiAktif"), false);
     assert.equal(guncel.sinav.saat, "23:59");
     assert.equal(guncel.sinav.dersId, String(ikinci._id));
     assert.deepEqual((await istek("GET", 200, { id: ilk._id })).sinav, guncel.sinav);
     assert.equal((await sinavlariGetir(ogrenci, { tarihten: "2028-03-01" })).sinavlar.length, 1);
+    await istek("PUT", 400, { id: ilk._id, veri: istekVerisi(ikinci, { hatirlaticiGun: "7" }) });
+    await istek("POST", 400, { veri: istekVerisi(ikinci, { hatirlaticiGun: null }) });
+    const eskiIstemci = await istek("PUT", 200, { id: ilk._id, veri: istekVerisi(ikinci, { hatirlaticiAktif: false, hatirlaticiGun: null }) });
+    assert.equal(eskiIstemci.sinav.hatirlaticiGun, 7);
+    Object.assign(sinavlar.get(final._id), { hatirlaticiGun: null, hatirlaticiAktif: false });
+    const eskiSinav = (await istek("GET", 200)).sinavlar.find(sinav => sinav._id === final._id);
+    assert.equal(eskiSinav.hatirlaticiGun, 1);
+    assert.equal(Object.hasOwn(eskiSinav, "hatirlaticiAktif"), false);
 
     birinci.temizleniyor = true;
     assert.equal((await istek("GET", 200)).sinavlar.length, 1);

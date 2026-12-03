@@ -243,7 +243,7 @@ try {
     await degerlendir("(() => { const form = document.querySelector('dialog form'); form.requestSubmit(); form.requestSubmit(); })()");
     await metinVar("Sınav başarıyla oluşturuldu.");
     assert.equal(gonderilenler.length, 1);
-    assert.deepEqual(gonderilenler[0], { dersId: dersler[0]._id, tur: "vize", tarih: "2026-12-31", saat: "", notlar: "Derslik 42", hatirlaticiAktif: true, hatirlaticiGun: 3 });
+    assert.deepEqual(gonderilenler[0], { dersId: dersler[0]._id, tur: "vize", tarih: "2026-12-31", saat: "", notlar: "Derslik 42", hatirlaticiGun: 3 });
     assert.deepEqual(await istatistik(), [1, 1, 1, 0]);
     await tikla(".sinav-karti summary");
     await metinVar("Derslik 42");
@@ -259,18 +259,20 @@ try {
     await tikla(`#sinav-ders-secenek-${dersler[1]._id}`);
     await tikla("label.sinav-tur-secimi:has([value=final]) span");
     await yaz("#sinav-saat", "08:00");
-    await tikla("#sinav-hatirlatici");
-    assert.equal(await degerlendir(`!!document.querySelector(${JSON.stringify(hatirlatmaDugmesi)})`), false);
+    await metinVar("Sınavından seçtiğin süre önce sistem içi bildirim alırsın.");
+    assert.ok(await degerlendir("!document.querySelector('dialog [role=switch]')"));
+    assert.equal(await degerlendir(`document.querySelector(${JSON.stringify(hatirlatmaDugmesi)}).value`), "1");
     await dugme("Sınav Oluştur", "dialog");
     await kartAdedi(2);
     assert.equal(await degerlendir("document.querySelector('.sinav-en-yakin h3').textContent"), "İstatistik");
     assert.equal(await degerlendir("document.querySelectorAll('.sinav-takvim-gundem li').length"), 2);
     assert.ok(await degerlendir("document.querySelector('.sinav-takvim-gun[aria-current=date].sinavli .sinav-takvim-nokta') !== null"));
-    assert.equal(gonderilenler[1].hatirlaticiGun, null);
+    assert.equal(gonderilenler[1].hatirlaticiGun, 1);
+    assert.equal(Object.hasOwn(gonderilenler[1], "hatirlaticiAktif"), false);
     await tikla("article .sinav-islemler > button");
     await dugme("Düzenle");
     assert.equal(await degerlendir("document.querySelector('#sinav-saat').value"), "08:00");
-    assert.equal(await degerlendir("document.querySelector('#sinav-hatirlatici').checked"), false);
+    assert.equal(await degerlendir(`document.querySelector(${JSON.stringify(hatirlatmaDugmesi)}).value`), "1");
     await dugme("Vazgeç", "dialog");
 
     await yaz("input[type=search]", "ISIK VE OLCUM");

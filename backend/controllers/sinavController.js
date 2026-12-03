@@ -1,4 +1,13 @@
 import { SinavHatasi, sinavGuncelle, sinavOlustur, sinavSil, sinavlariGetir, sinaviGetir } from "../services/sinavService.js";
+import { sinavHatirlatmaGunu } from "../utils/sinavDogrulama.js";
+
+const sinaviSun = ({ _id, kullaniciId, dersId, tur, tarih, saat, notlar, hatirlaticiGun, createdAt, updatedAt, __v }) => ({
+    _id, kullaniciId, dersId, tur, tarih, saat, notlar, hatirlaticiGun: sinavHatirlatmaGunu(hatirlaticiGun), createdAt, updatedAt, __v,
+});
+
+// Eski form, hatırlatıcı kapalıyken gün tercihi göndermek yerine null gönderirdi.
+const sinavFormVerisiniAl = veri => veri?.hatirlaticiGun === null && Object.hasOwn(veri, "hatirlaticiAktif")
+    ? { ...veri, hatirlaticiGun: undefined } : veri;
 
 const sinavIslemi = (durum, islem) => async (req, res) => {
     try {
@@ -14,13 +23,16 @@ const sinavIslemi = (durum, islem) => async (req, res) => {
     }
 };
 
-export const listele = sinavIslemi(200, kullaniciId => sinavlariGetir(kullaniciId));
-export const getir = sinavIslemi(200, async (kullaniciId, id) => ({ sinav: await sinaviGetir(kullaniciId, id) }));
+export const listele = sinavIslemi(200, async kullaniciId => {
+    const { sinavlar, dersler } = await sinavlariGetir(kullaniciId);
+    return { sinavlar: sinavlar.map(sinaviSun), dersler };
+});
+export const getir = sinavIslemi(200, async (kullaniciId, id) => ({ sinav: sinaviSun(await sinaviGetir(kullaniciId, id)) }));
 export const olustur = sinavIslemi(201, async (kullaniciId, _id, veri) => ({
-    sinav: await sinavOlustur(kullaniciId, veri), mesaj: "Sınav başarıyla oluşturuldu.",
+    sinav: sinaviSun(await sinavOlustur(kullaniciId, sinavFormVerisiniAl(veri))), mesaj: "Sınav başarıyla oluşturuldu.",
 }));
 export const guncelle = sinavIslemi(200, async (kullaniciId, id, veri) => ({
-    sinav: await sinavGuncelle(kullaniciId, id, veri), mesaj: "Sınav başarıyla güncellendi.",
+    sinav: sinaviSun(await sinavGuncelle(kullaniciId, id, sinavFormVerisiniAl(veri))), mesaj: "Sınav başarıyla güncellendi.",
 }));
 export const sil = sinavIslemi(200, async (kullaniciId, id) => {
     await sinavSil(kullaniciId, id);

@@ -358,12 +358,7 @@ export function CalismaKartlariIcerigi({ isDark, dersId, planKapsami, planEyleml
         </div>}
         <p className={`break-all px-1 text-xs ${ikincil}`}>{aktif.uretimYontemi === "genel" ? "Bilgi türü: Genel akademik bilgi (ders dosyasında ayrıntı yok)" : `Kaynak: ${[...new Set((aktif.kaynaklar || []).map(k => k.dosyaAdi))].join(", ")}` }</p>
       </div>}
-    {!yukleniyor && (gosterilenKartlar.length > 0 || hata || uretimAktif) && planEylemleri?.({
-      kaydediliyor,
-      filtredeKartVar: Boolean(aktif),
-      degerlendirildi: gosterilenKartlar.some(kart => kart.sonDegerlendirmeTarihi &&
-        Date.parse(kart.sonDegerlendirmeTarihi) >= Date.parse(planKapsami.baslamaTarihi)),
-    })}
+    {!yukleniyor && (gosterilenKartlar.length > 0 || hata || uretimAktif) && planEylemleri?.({ kaydediliyor })}
     </section>;
 }
 

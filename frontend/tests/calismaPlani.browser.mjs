@@ -13,6 +13,8 @@ const planId = "111111111111111111111111";
 const dersId = "222222222222222222222222";
 const testId = "333333333333333333333333";
 const gorevId = "444444444444444444444444";
+const kartGoreviId = "888888888888888888888888";
+const kartYolu = `/api/dersler/${dersId}/calisma-kartlari`;
 const dersYolu = `/dersler/${dersId}`;
 const testYolu = `${dersYolu}/testler/${testId}`;
 const ders = { _id: dersId, dersAdi: "İstatistik", renk: "violet", simge: "desktop", materyallerOnaylandi: true };
@@ -35,7 +37,13 @@ const tamamlanan = { ...test, durum: "tamamlandi", sonuc: { dogruSayisi: 1, yanl
 let planlar = [{ _id: planId, dersAdi: ders.dersAdi, konuAdi: "Keşifsel Analiz", ders, gun: "2026-12-02",
     aktif: true, durum: "devam_ediyor", toplam: 4, tamamlanan: 1, yuzde: 25 }];
 let silmeSayisi = 0, silmeyiYanitle, planDetayIstekleri = 0, vite, chromium, ws;
+let planDetayi, kartlar = [], kartYazmalari = [], gecisYazmalari = [];
 const hatalar = [];
+async function istekGovdesi(req) {
+    let veri = "";
+    for await (const parca of req) veri += parca;
+    return JSON.parse(veri);
+}
 const apiTaklidi = {
     name: "calisma-plani-test-api",
     transformIndexHtml() {
@@ -53,6 +61,14 @@ const apiTaklidi = {
             if (pathname === "/api/auth/profil") return yanit({ kullanici: {
                 id: dersId, kullaniciAdi: "Test Öğrencisi", email: "test@example.test",
             } });
+            if (pathname === "/api/bildirimler/senkronize") {
+                const kalan = planDetayi?.gorevler.filter(gorev => ["bekliyor", "devam_ediyor"].includes(gorev.durum)).length;
+                return yanit({ kullaniciId: dersId, okunmamisSayisi: kalan ? 1 : 0, bildirimler: kalan ? [{
+                    _id: "999999999999999999999999", tur: "calisma_plani", kaynakId: planId, dersId,
+                    baslik: "Çalışma planın seni bekliyor", mesaj: `Keşifsel Analiz · ${kalan} adım kaldı.`,
+                    dersAdi: ders.dersAdi, tarih: "2026-12-02", okundu: false,
+                }] : [] });
+            }
             if (pathname === planApi && req.method === "GET") return yanit({ planlar });
             if (pathname === planApi && req.method === "DELETE") {
                 silmeSayisi++;
@@ -63,7 +79,29 @@ const apiTaklidi = {
                 return yanit({ basarili: true });
             }
             if (pathname === `${planApi}/ders-secenekleri`) return yanit({ dersler });
-            if (pathname === `${planApi}/${planId}`) planDetayIstekleri++;
+            if (pathname === `${planApi}/${planId}`) {
+                planDetayIstekleri++;
+                if (planDetayi) return yanit({ plan: planDetayi });
+            }
+            if (pathname === kartYolu) return yanit({ kartlar, dersKartTamamlandi: true });
+            if (pathname.startsWith(kartYolu + "/") && req.method === "PATCH") {
+                const girdi = await istekGovdesi(req);
+                const kart = kartlar.find(kart => pathname === `${kartYolu}/${kart._id}`);
+                kartYazmalari.push([kart._id, girdi]);
+                Object.assign(kart, {
+                    zorluk: girdi.zorluk, sonDegerlendirmeTarihi: "2026-12-02T14:30:00Z",
+                    sonrakiTekrarTarihi: "2026-12-03T00:00:00+03:00", __v: kart.__v + 1,
+                });
+                return yanit({ kart });
+            }
+            if (pathname === `${planApi}/${planId}/gorevler/${kartGoreviId}` && req.method === "PATCH") {
+                gecisYazmalari.push(await istekGovdesi(req));
+                const degerlendirilen = kartlar.filter(kart => kart.sonDegerlendirmeTarihi).length;
+                planDetayi.gorevler[1].durum = degerlendirilen ? "tamamlandi" : "atlandi";
+                planDetayi.gorevler[2].durum = "devam_ediyor";
+                Object.assign(planDetayi, { tamamlanan: degerlendirilen ? 2 : 1, ilerlenen: 2, yuzde: 67 });
+                return yanit({ plan: planDetayi });
+            }
             if (pathname === "/api" + dersYolu) return yanit({ ders });
             if (pathname.endsWith("/genel-bakis")) return yanit({ genelHakimiyet: { yuzde: 56 } });
             if (pathname === "/api" + testYolu) return yanit({ test });
@@ -83,11 +121,13 @@ try {
     }
     assert.ok(tarayiciYolu, "Kurulu Chromium bulunamadı.");
     process.env.VITE_API_BASE_URL = "/api";
-    vite = await createServer({ plugins: [apiTaklidi], server: { host: "127.0.0.1", port: 0, hmr: false, watch: null }, logLevel: "error" });
+    vite = await createServer({ plugins: [apiTaklidi], cacheDir: join(profil, "vite-cache"),
+        server: { host: "127.0.0.1", port: 0, hmr: false, watch: null }, logLevel: "error" });
     await vite.listen();
     const origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
     chromium = spawn(tarayiciYolu, ["--headless=new", "--disable-gpu", "--disable-background-networking", "--no-first-run",
-        "--remote-debugging-port=0", `--user-data-dir=${profil}`, "about:blank"],
+        "--remote-debugging-port=0", `--user-data-dir=${profil}`, "about:blank",
+        ...(process.env.STUDYAI_TEST_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [])],
     { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
     const url = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("Chromium başlatılamadı.")), 15000);
@@ -129,7 +169,7 @@ try {
         return yanit.result.value;
     };
     const beklenen = async (ifade) => {
-        for (let i = 0; i < 100; i++) {
+        for (let i = 0; i < 220; i++) {
             if (await (typeof ifade === "function" ? ifade() : degerlendir(ifade))) return;
             await bekle(50);
         }
@@ -213,6 +253,51 @@ try {
     await metinVar("Test Sonucu");
     assert.equal(await degerlendir("location.pathname + location.search"), `${testYolu}/sonuc`);
     assert.equal(planDetayIstekleri, 0);
+
+    for (const degerlendirmeSayisi of [0, 1, 2, 3]) {
+        kartYazmalari = [];
+        gecisYazmalari = [];
+        kartlar = Array.from({ length: 3 }, (_, i) => ({
+            _id: String(i + 8).padStart(24, "0"), konuId: "olcum", soru: `İzole kart ${i + 1}`, cevap: "Yanıt",
+            goruldu: true, zorluk: null, __v: 0, tekrarSureleri: { zor: 1, orta: 2, kolay: 3 },
+            sonrakiTekrarTarihi: null,
+        }));
+        planDetayi = {
+            _id: planId, dersId, dersAdi: ders.dersAdi, konuId: "eda", konuAdi: "Keşifsel Analiz", gun: "2026-12-02",
+            kapsam: "ana", aktif: true, kaynakVar: true, durum: "devam_ediyor", toplam: 3, tamamlanan: 1, yuzde: 33,
+            altKonular: [{ konuId: "olcum", baslik: "Ölçüm" }], gorevler: [
+                { _id: gorevId, tur: "ozet", durum: "tamamlandi" },
+                { _id: kartGoreviId, tur: "kart", durum: "devam_ediyor" },
+                { _id: testId, tur: "adaptif", durum: "bekliyor" },
+            ],
+        };
+        await ac(`${planYolu}/${planId}`, degerlendirmeSayisi ? "dark" : "light");
+        const tamamla = dugme("Kart Tekrarını Tamamla");
+        await beklenen(`Boolean(${tamamla}) && !${tamamla}.disabled`);
+        for (let i = 0; i < degerlendirmeSayisi; i++) {
+            const cevir = "document.querySelector('button[aria-label=\"Cevabı görmek için kartı çevir\"]')";
+            await degerlendir(`${cevir}.click()`);
+            const zor = "[...document.querySelectorAll('button')].find(b => b.textContent.startsWith('Zor') && b.textContent.includes('1 gün'))";
+            await beklenen(`Boolean(${zor}) && !${zor}.disabled`);
+            await degerlendir(`${zor}.click()`);
+            await beklenen(() => kartYazmalari.length === i + 1);
+            await beklenen(`!${tamamla}.disabled && !(${zor})`);
+        }
+        assert.equal(await degerlendir(`Boolean(${dugme("Bu Adımı Geç")})`), false);
+        const kartlarOnce = structuredClone(kartlar);
+        await tikla("Kart Tekrarını Tamamla");
+        await metinVar("Adaptif Test", "#plan-adim-basligi");
+        assert.deepEqual(gecisYazmalari, [{ onay: true }]);
+        assert.equal(kartYazmalari.length, degerlendirmeSayisi);
+        assert.deepEqual(kartlar, kartlarOnce);
+        assert.equal(await degerlendir('document.querySelector("[role=progressbar]").getAttribute("aria-valuenow")'), "67");
+        if (!degerlendirmeSayisi) await metinVar("Atlandı", "nav[aria-label='Çalışma adımları']");
+        await cdp("Page.reload");
+        await metinVar("Adaptif Test", "#plan-adim-basligi");
+        await beklenen("document.querySelector('.bildirim-rozet')?.textContent === '1'");
+        await degerlendir("document.querySelector('.bildirim-zil').click()");
+        await metinVar("1 adım kaldı", ".bildirim-paneli");
+    }
     assert.deepEqual(hatalar, []);
     console.log("Çalışma Planım Chromium senaryoları başarılı.");
 } finally {

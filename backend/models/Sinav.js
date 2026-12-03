@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import {
-    HATIRLATMA_GUNLERI, SINAV_NOT_SINIRI, SINAV_TURLERI, sinavSaatiGecerliMi, sinavTarihiGecerliMi,
+    HATIRLATMA_GUNLERI, SINAV_NOT_SINIRI, SINAV_TURLERI, VARSAYILAN_HATIRLATMA_GUNU, sinavSaatiGecerliMi, sinavTarihiGecerliMi,
 } from "../utils/sinavDogrulama.js";
 
 const sinavSchema = new mongoose.Schema({
@@ -11,8 +11,7 @@ const sinavSchema = new mongoose.Schema({
     tarih: { type: String, required: true, validate: sinavTarihiGecerliMi },
     saat: { type: String, default: "", validate: sinavSaatiGecerliMi },
     notlar: { type: String, default: "", trim: true, maxlength: SINAV_NOT_SINIRI },
-    hatirlaticiAktif: { type: Boolean, default: false },
-    hatirlaticiGun: { type: Number, default: null, enum: [...HATIRLATMA_GUNLERI, null] },
+    hatirlaticiGun: { type: Number, default: VARSAYILAN_HATIRLATMA_GUNU, enum: HATIRLATMA_GUNLERI, required: true },
 }, { timestamps: true });
 
 sinavSchema.index({ kullaniciId: 1, tarih: 1, _id: 1 });

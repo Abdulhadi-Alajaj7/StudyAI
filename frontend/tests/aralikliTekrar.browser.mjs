@@ -40,7 +40,9 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
 </script></html>`);
     vite = await createServer({ server: { host: "127.0.0.1", port: 0, hmr: false, watch: null }, logLevel: "error" }); await vite.listen();
     const origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
-    browser = spawn(chrome, ["--headless=new", "--disable-gpu", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-extensions", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", `--user-data-dir=${join(alan, "profil")}`, "about:blank"], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    browser = spawn(chrome, ["--headless=new", "--disable-gpu", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-extensions", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", `--user-data-dir=${join(alan, "profil")}`, "about:blank",
+        ...(process.env.STUDYAI_TEST_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [])],
+    { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
     const url = await new Promise((ok, fail) => { const timer = setTimeout(() => fail(new Error("Chromium başlatılamadı")), 20000);
         browser.once("error", fail); browser.stderr.on("data", d => { const m = String(d).match(/DevTools listening on (ws:\/\/[^\s]+)/); if (m) { clearTimeout(timer); ok(m[1]); } }); });
     ws = new WebSocket(url); await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
@@ -63,8 +65,16 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
             if (request.method !== "OPTIONS") {
                 const { pathname } = u;
                 if (pathname === "/auth/profil") data = { kullanici };
+                else if (pathname === "/bildirimler/senkronize") data = { kullaniciId: dersId, bildirimler: [], okunmamisSayisi: 0 };
                 else if (pathname === planApi && request.method === "GET") data = { planlar: planOlusturuldu ? [plan] : [] };
-                else if (pathname === planApi && request.method === "POST") { planOlusturuldu++; data = { plan, yeni: true }; }
+                else if (pathname === `${planApi}/ders-secenekleri`) data = { dersler: [
+                    { _id: dersId, dersAdi: "İstatistik", uygun: true, hakimiyet: { gosterimYuzdesi: null } },
+                ] };
+                else if (pathname === planApi && request.method === "POST") {
+                    assert.deepEqual(JSON.parse(request.postData), { dersId });
+                    planOlusturuldu++;
+                    data = { plan, yeni: true };
+                }
                 else if (pathname === `${planApi}/${planId}`) data = { plan };
                 else if (pathname === `${planApi}/${planId}/gorevler/${ozetGorevi}/baslat`) {
                     plan.gorevler[0].durum = "devam_ediyor";
@@ -122,7 +132,7 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
             }
             await send("Fetch.fulfillRequest", { requestId, responseCode: status, responseHeaders: [
                 { name: "content-type", value: "application/json" }, { name: "access-control-allow-origin", value: origin },
-                { name: "access-control-allow-credentials", value: "true" }, { name: "access-control-allow-methods", value: "GET,POST,PATCH,OPTIONS" }, { name: "access-control-allow-headers", value: "content-type" }], body: Buffer.from(JSON.stringify(data)).toString("base64") }, m.sessionId);
+                { name: "access-control-allow-credentials", value: "true" }, { name: "access-control-allow-methods", value: "GET,POST,PATCH,OPTIONS" }, { name: "access-control-allow-headers", value: "content-type,x-bildirim-oturumu" }], body: Buffer.from(JSON.stringify(data)).toString("base64") }, m.sessionId);
         } catch (err) { if (!kapali && !/Invalid InterceptionId/.test(err.message)) hatalar.push(err.message); }
     };
     const { targetId } = await send("Target.createTarget", { url: "about:blank" });
@@ -130,13 +140,21 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     const cdp = (method, params) => send(method, params, sessionId);
     await cdp("Network.enable"); await cdp("Network.setBlockedURLs", { urls: ["https://*"] });
     await cdp("Fetch.enable", { patterns: [{ urlPattern: "*" }] }); await cdp("Runtime.enable");
-    const evaluate = async expression => { const r = await cdp("Runtime.evaluate", { expression, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value; };
+    const evaluate = async expression => {
+        const r = await cdp("Runtime.evaluate", { expression, returnByValue: true });
+        if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+        return r.result.value;
+    };
     const bekle = async ifade => { for (let i = 0; i < 120; i++) { if (await evaluate(`Boolean(${ifade})`)) return; await gecik(100); } throw new Error(`Arayüz bekleme sınırı: ${ifade}`); };
     const ac = (path, theme = "dark") => cdp("Page.navigate", { url: `${origin}/${basename(alan)}/fixture.html?path=${encodeURIComponent(path)}&theme=${theme}` });
     const sayfa = "document.querySelector('[aria-labelledby=tekrarlar-baslik]')";
     const metin = yazi => `${sayfa}?.innerText.includes(${JSON.stringify(yazi)})`;
     const ilerleme = yazi => `${sayfa}?.querySelector('[aria-labelledby=tekrar-ilerlemesi]').previousElementSibling.textContent.includes(${JSON.stringify(yazi)})`;
-    const tikla = yazi => evaluate(`[...document.querySelectorAll('button')].find(e=>!e.closest('[inert]') && (e.textContent.trim().startsWith(${JSON.stringify(yazi)}) || e.getAttribute('aria-label')===${JSON.stringify(yazi)})).click()`);
+    const tikla = async yazi => {
+        const dugme = `[...document.querySelectorAll('button')].find(e=>!e.closest('[inert]') && (e.textContent.trim().startsWith(${JSON.stringify(yazi)}) || e.getAttribute('aria-label')===${JSON.stringify(yazi)}))`;
+        await bekle(dugme);
+        await evaluate(`${dugme}.click()`);
+    };
     const gorunurYuz = yazi => `[...document.querySelectorAll('button')].some(e=>!e.closest('[inert]')&&e.innerText.includes(${JSON.stringify(yazi)}))`;
     const cevir = () => tikla("Cevabı görmek için kartı çevir");
     await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1050, deviceScaleFactor: 1, mobile: false });
@@ -219,8 +237,11 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await ac(planYolu, "light");
     await bekle("document.body.innerText.includes('Henüz çalışma planın yok.')");
     assert.equal(planOlusturuldu, 0);
-    await tikla("İlk Çalışma Planını Oluştur");
-    await bekle("document.body.innerText.includes('Yetersiz Veri')");
+    await tikla("Çalışma Planı Oluştur");
+    await bekle("document.querySelector('dialog input[type=radio]')");
+    await evaluate("document.querySelector('dialog input[type=radio]').click()");
+    await tikla("Plan Oluştur");
+    await bekle(`location.pathname === '${planYolu}/${planId}' && document.body.innerText.includes('Henüz Veri Yok')`);
     assert.equal(planOlusturuldu, 1);
     await tikla("Özete Git");
     await bekle("document.body.innerText.includes('Konu Tekrarını Tamamla')");
@@ -232,7 +253,9 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await bekle("document.body.innerText.includes('Konu Tekrarını Tamamla')");
     assert.equal(ozetOlusturuldu, 1);
     await tikla("Konu Tekrarını Tamamla");
-    await bekle("document.body.innerText.includes('Tebrikler! Çalışma planını tamamladın.')");
+    await bekle(`location.pathname === '${planYolu}/${planId}' && document.body.innerText.includes('Çalışmayı Bitir')`);
+    await tikla("Çalışmayı Bitir");
+    await bekle("document.querySelector('#tamamlama-basligi')?.textContent === 'Tebrikler!' && document.body.innerText.includes('Çalışma planını tamamladın.')");
     assert.deepEqual(hatalar, []);
     console.log("Çalışma Planı, Konu Filtresi ve Aralıklı Tekrar Chromium senaryoları başarılı.");
 } finally {

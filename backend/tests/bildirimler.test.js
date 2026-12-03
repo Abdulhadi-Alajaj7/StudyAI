@@ -132,23 +132,26 @@ test("Boş hesap ile sahipli sınav aralığını ve deterministik önceliği ku
     const { sinavlar, bildirimler } = ortam(t);
     assert.deepEqual(await bildirimleriSenkronizeEt(diger, simdi), { bildirimler: [], okunmamisSayisi: 0 });
     sinavlar.push(
-        sinav(10, "2026-12-11"), sinav(11, "2026-12-02"), sinav(12, "2026-12-10"), sinav(13, "2026-12-06"),
+        sinav(10, "2026-12-11", { hatirlaticiGun: 7 }), sinav(11, "2026-12-02"),
+        sinav(12, "2026-12-10", { hatirlaticiGun: 7 }), sinav(13, "2026-12-06", { hatirlaticiGun: 3 }),
         sinav(14, "2026-12-04"), sinav(15, gun), sinav(16, "2026-12-08"),
-        sinav(17, gun, { dersId: yabanciDers }), sinav(18, gun, { kullaniciId: diger }), sinav(19, "2026-12-05"),
+        sinav(17, gun, { dersId: yabanciDers }), sinav(18, gun, { kullaniciId: diger }),
+        sinav(19, "2026-12-05", { hatirlaticiGun: 3 }), sinav(21, "2026-12-04", { hatirlaticiGun: 0 }),
+        sinav(22, "2026-12-04", { hatirlaticiGun: null }), sinav(23, "2026-12-04", { hatirlaticiGun: 8 }),
     );
     const { bildirimler: liste, okunmamisSayisi } = await bildirimleriSenkronizeEt(sahip, simdi);
-    assert.equal(okunmamisSayisi, 6);
-    assert.deepEqual(liste.map(kayit => kayit.kaynakId), [15, 14, 19, 13, 16, 12].map(kimlik));
+    assert.equal(okunmamisSayisi, 7);
+    assert.deepEqual(liste.map(kayit => kayit.kaynakId), [15, 14, 22, 23, 19, 13, 12].map(kimlik));
     assert.match(liste[0].mesaj, /09:15/);
     assert.equal(liste[0].baslik, "Bugün sınavın var!");
     assert.equal(liste[1].baslik, "Yarın sınavın var!");
-    assert.match(liste[4].mesaj, /5 gün/);
-    assert.deepEqual(bildirimler.map(kayit => Number(kayit.bildirimAnahtari.split(":").at(-1))), [7, 3, 1, 0, 7, 3]);
+    assert.match(liste[4].mesaj, /2 gün/);
+    assert.deepEqual(bildirimler.map(kayit => Number(kayit.bildirimAnahtari.split(":").at(-1))), [7, 3, 1, 0, 3, 1, 1]);
 });
 
 test("Aynı sınav aşaması okunma durumunu korur, yeni aşama ile tarih değişikliği eski kaydı kapatır", async t => {
     const { sinavlar, bildirimler, yazilar } = ortam(t);
-    sinavlar.push(sinav(20, "2026-12-10"));
+    sinavlar.push(sinav(20, "2026-12-10", { hatirlaticiGun: 7 }));
     const [{ _id, tarih }] = (await bildirimleriSenkronizeEt(sahip, simdi)).bildirimler;
     assert.equal(tarih, "2026-12-10");
     assert.equal((await bildiriminOkunmaDurumunuDegistir(sahip, _id, true, simdi)).okunmamisSayisi, 0);
@@ -160,17 +163,20 @@ test("Aynı sınav aşaması okunma durumunu korur, yeni aşama ile tarih deği�
     assert.match(sonraki.mesaj, /4 gün/);
     assert.deepEqual(sonraki.okunmaTarihi, simdi);
     assert.deepEqual(bildirimler[0].createdAt, simdi);
-    assert.equal((await bildirimleriGetir(sahip, new Date("2026-12-06T21:00:00Z"))).okunmamisSayisi, 0);
-    const asamaAni = an("2026-12-07");
+    assert.equal((await bildirimleriGetir(sahip, new Date("2026-12-09T20:59:59Z"))).bildirimler[0]._id, _id);
+    assert.equal((await bildirimleriGetir(sahip, new Date("2026-12-09T21:00:00Z"))).bildirimler.length, 0);
+    const asamaAni = an("2026-12-10");
     const [asama] = (await bildirimleriSenkronizeEt(sahip, asamaAni)).bildirimler;
     assert.notEqual(asama._id, _id);
     assert.equal(asama.okundu, false);
     assert.equal(bildirimler[0].aktif, false);
     assert.equal(bildirimler[0].temizlemeTarihi - asamaAni, 30 * 86_400_000);
-    sinavlar[0].tarih = "2026-12-08";
+    sinavlar[0].tarih = "2026-12-11";
     const [tasinan] = (await bildirimleriSenkronizeEt(sahip, asamaAni)).bildirimler;
-    assert.equal(tasinan.tarih, "2026-12-08");
+    assert.equal(tasinan.tarih, "2026-12-11");
     assert.equal(bildirimler.find(kayit => kayit._id === asama._id).aktif, false);
+    sinavlar[0].hatirlaticiGun = 0;
+    assert.equal((await bildirimleriSenkronizeEt(sahip, asamaAni)).bildirimler.length, 0);
     sinavlar.length = 0;
     assert.deepEqual((await bildirimleriSenkronizeEt(sahip, asamaAni)).bildirimler, []);
     assert.ok(bildirimler.every(kayit => !kayit.aktif));

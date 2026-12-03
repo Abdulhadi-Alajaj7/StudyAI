@@ -305,7 +305,7 @@ export function SinavHatirlatmaSecici({ deger, onSec, alanDurumu, disabled }) {
     }
 
     return <div {...kapsayici}>
-        <button ref={dugme} type="button" name="hatirlaticiGun" value={deger} className="sinav-hatirlatma-secim"
+        <button ref={dugme} id="sinav-hatirlatma-gunu" type="button" name="hatirlaticiGun" value={deger} className="sinav-hatirlatma-secim"
             aria-label={`Hatırlatma zamanı, ${hatirlatmaGunleri[secili]?.[1] ?? "Zaman seç"}`}
             aria-haspopup="listbox" aria-expanded={gorunur} aria-controls={gorunur ? "sinav-hatirlatma-secenekleri" : undefined}
             disabled={disabled} {...alanDurumu} onClick={gorunur ? kapat : ac} onKeyDown={(event) => {
