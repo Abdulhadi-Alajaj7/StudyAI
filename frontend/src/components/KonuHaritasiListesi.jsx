@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDownIcon, CheckIcon, DocumentTextIcon, InformationCircleIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
 import "./DersKonuHaritasi.css";
 
@@ -33,13 +33,14 @@ function HakimiyetDurumu({ analiz, ana = false }) {
     </span>;
 }
 
-function KonuDali({ ana, index, secili, onSec, kartSayilari, konuHakimiyeti, anaKonuHakimiyeti }) {
+function KonuDali({ ana, index, secili, onSec, kartSayilari, konuHakimiyeti, anaKonuHakimiyeti, konuHedefi, hedefRef }) {
     const [acik, setAcik] = useState(true);
     const id = useId();
     const altKonular = ana.altKonular || [];
     return <li className={`konu-dali konu-vurgu-${index % 4}`}>
         <div className={`konu-ana ${secili === ana.konuId ? "konu-secili" : ""}`}>
-            <button type="button" className="konu-ana-sec" aria-pressed={secili === ana.konuId} onClick={() => onSec(ana.konuId)}>
+            <button type="button" className="konu-ana-sec" aria-pressed={secili === ana.konuId} onClick={() => onSec(ana.konuId)}
+                ref={konuHedefi === ana.konuId ? hedefRef : undefined}>
                 <span className="konu-sira" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
                 <span className="konu-yazi"><span className="konu-ana-baslik">{ana.baslik}</span>{ana.aciklama && <span className="konu-aciklama">{ana.aciklama}</span>}
                     <HakimiyetDurumu analiz={anaKonuHakimiyeti?.get(ana.konuId)} ana />
@@ -57,7 +58,8 @@ function KonuDali({ ana, index, secili, onSec, kartSayilari, konuHakimiyeti, ana
                 const analiz = konuHakimiyeti?.get(alt.konuId);
                 return <li key={alt.konuId || alt._id || i} className="konu-alt-dali">
                     <button type="button" className={`konu-alt ${secili === alt.konuId ? "konu-secili" : ""}`}
-                        aria-pressed={secili === alt.konuId} onClick={() => onSec(alt.konuId)}>
+                        aria-pressed={secili === alt.konuId} onClick={() => onSec(alt.konuId)}
+                        ref={konuHedefi === alt.konuId ? hedefRef : undefined}>
                         <span className="konu-nokta" aria-hidden="true" /><span className="konu-yazi"><span className="konu-alt-baslik">{alt.baslik}</span>
                             {alt.aciklama && <span className="konu-aciklama">{alt.aciklama}</span>}
                             <HakimiyetDurumu analiz={analiz} />
@@ -81,9 +83,16 @@ function KonuDali({ ana, index, secili, onSec, kartSayilari, konuHakimiyeti, ana
     </li>;
 }
 
-export default function KonuHaritasiListesi({ anaKonular, kartSayilari = null, konuHakimiyeti = null, anaKonuHakimiyeti = null }) {
-    const [secili, setSecili] = useState(null);
+export default function KonuHaritasiListesi({ anaKonular, kartSayilari = null, konuHakimiyeti = null, anaKonuHakimiyeti = null, konuHedefi = null }) {
+    const [secili, setSecili] = useState(konuHedefi);
+    const hedefRef = useRef(null);
+    useEffect(() => {
+        if (!konuHedefi) return;
+        hedefRef.current?.scrollIntoView({ block: "center" });
+        hedefRef.current?.focus({ preventScroll: true });
+    }, [konuHedefi]);
+
     return <ol className="konu-dallar" aria-label="Ders konuları">{anaKonular.map((ana, i) =>
         <KonuDali key={ana.konuId || ana._id || i} ana={ana} index={i} secili={secili} onSec={setSecili} kartSayilari={kartSayilari}
-            konuHakimiyeti={konuHakimiyeti} anaKonuHakimiyeti={anaKonuHakimiyeti} />)}</ol>;
+            konuHakimiyeti={konuHakimiyeti} anaKonuHakimiyeti={anaKonuHakimiyeti} konuHedefi={konuHedefi} hedefRef={hedefRef} />)}</ol>;
 }

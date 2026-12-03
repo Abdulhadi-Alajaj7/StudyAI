@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import api from "../api";
 import Bildirimler from "./Bildirimler.jsx";
+import GlobalArama from "./GlobalArama.jsx";
 
 import {
     AcademicCapIcon,
@@ -13,7 +14,6 @@ import {
     SparklesIcon,
     MoonIcon,
     SunIcon,
-    MagnifyingGlassIcon,
     ExclamationCircleIcon,
     CheckBadgeIcon,
     ChevronDownIcon,
@@ -43,9 +43,17 @@ function PanelLayout() {
     }, [isDark]);
     const [profilMenuAcik, setProfilMenuAcik] = useState(false);
     const [bildirimAcik, setBildirimAcik] = useState(false);
+    const aramaRef = useRef(null);
     const bildirimPaneliniAyarla = useCallback(acik => {
-        if (acik) setProfilMenuAcik(false);
+        if (acik) {
+            aramaRef.current?.kapat();
+            setProfilMenuAcik(false);
+        }
         setBildirimAcik(acik);
+    }, []);
+    const aramayiAc = useCallback(() => {
+        setBildirimAcik(false);
+        setProfilMenuAcik(false);
     }, []);
     const [sidebarAcik, setSidebarAcik] = useState(true);
     const [mobilMenuAcik, setMobilMenuAcik] = useState(false);
@@ -135,6 +143,7 @@ function PanelLayout() {
     const basHarfler = getInitials(kullanici?.kullaniciAdi);
 
     const cikisYap = async () => {
+        aramaRef.current?.kapat();
         try {
             await api.post(
                 "/auth/cikis",
@@ -444,6 +453,7 @@ function PanelLayout() {
                         type="button"
                         ref={mobilMenuButonuRef}
                         onClick={() => {
+                            aramaRef.current?.kapat();
                             setBildirimAcik(false);
                             setMobilMenuAcik(true);
                         }}
@@ -467,44 +477,8 @@ function PanelLayout() {
                     </button>
 
 
-                    {/* Search */}
-                    <div className="hidden lg:flex flex-1 items-center">
-                        <div className="relative w-full max-w-[420px]">
-
-                            <MagnifyingGlassIcon
-                                className={`
-                                    absolute left-3.5 top-1/2
-                                    -translate-y-1/2
-                                    w-5 h-5
-
-                                    ${
-                                        isDark
-                                            ? "text-[#7F8AA3]"
-                                            : "text-[#94A3B8]"
-                                    }
-                                `}
-                            />
-
-                            <input
-                                type="text"
-                                placeholder="Ders, konu veya soru ara..."
-                                className={`
-                                    w-full h-[44px]
-                                    pl-10 pr-4
-                                    rounded-[10px]
-                                    text-[15px]
-                                    outline-none
-                                    transition-colors
-
-                                    ${
-                                        isDark
-                                            ? "bg-[#162137] border border-[#26334A] text-white placeholder:text-[#7F8AA3] focus:border-[#4F46E5]"
-                                            : "bg-[#F8F7FC] border border-[#E7E5EF] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#4F46E5]"
-                                    }
-                                `}
-                            />
-                        </div>
-                    </div>
+                    <GlobalArama key={`${kullaniciId ?? ""}:${location.key}`} ref={aramaRef} isDark={isDark}
+                        kullaniciId={kullaniciId} onAc={aramayiAc} mobilMenuAcik={mobilMenuAcik} />
 
 
                     {/* Right Actions */}
@@ -561,6 +535,7 @@ function PanelLayout() {
                             <button
                                 type="button"
                                 onClick={() => {
+                                    aramaRef.current?.kapat();
                                     setBildirimAcik(false);
                                     setProfilMenuAcik(!profilMenuAcik);
                                 }}

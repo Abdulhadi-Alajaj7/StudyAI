@@ -1,5 +1,6 @@
 import { calismaPlaniYolu } from "./calismaPlaniYollari.mjs";
 import { dersDetayYolu, gecerliDersKimligiMi } from "./dersDetayYollari.mjs";
+import { sinavOdakYolu } from "./sinavYardimcilari.mjs";
 
 export const bildirimGuncellemeOlayi = "studyai:bildirim-guncelle";
 
@@ -26,7 +27,7 @@ export function bildirimGuncellemesiGerekli({ config, data }) {
 
 export function bildirimHedefi({ tur, dersId, kaynakId }) {
     if (!gecerliDersKimligiMi(dersId) || !gecerliDersKimligiMi(kaynakId)) return null;
-    if (tur === "sinav") return `/panel/sinavlarim#sinav-${kaynakId}`;
+    if (tur === "sinav") return sinavOdakYolu(kaynakId);
     if (tur === "kart_tekrari") return dersDetayYolu(dersId, "tekrarlar");
     if (tur === "calisma_plani") return calismaPlaniYolu(kaynakId);
     return null;

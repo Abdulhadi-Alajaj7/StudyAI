@@ -1,0 +1,216 @@
+.global-arama {
+    --arama-zemin: #fff;
+    --arama-alan: #f8f7fc;
+    --arama-satir: #f8f8ff;
+    --arama-kenar: #ddd9ea;
+    --arama-yazi: #172035;
+    --arama-soluk: #526079;
+    --arama-mor: #6443d4;
+    --arama-secim: #eee8ff;
+    --arama-ders: #6740bb;
+    --arama-ders-zemin: #ece4ff;
+    --arama-konu: #16649a;
+    --arama-konu-zemin: #deefff;
+    --arama-test: #076b60;
+    --arama-test-zemin: #d9f7ee;
+    --arama-ozet: #865313;
+    --arama-ozet-zemin: #fff0cf;
+    --arama-sinav: #9a3060;
+    --arama-sinav-zemin: #fce5ef;
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 620px;
+    margin-inline-end: 20px;
+    color: var(--arama-yazi);
+    color-scheme: light;
+}
+
+.global-arama[data-tema="koyu"] {
+    --arama-zemin: #11192b;
+    --arama-alan: #161f33;
+    --arama-satir: #171f32;
+    --arama-kenar: #33415c;
+    --arama-yazi: #f4f6fc;
+    --arama-soluk: #becae0;
+    --arama-mor: #bd9aff;
+    --arama-secim: #2c2549;
+    --arama-ders: #d2b1ff;
+    --arama-ders-zemin: #443073;
+    --arama-konu: #78d8ff;
+    --arama-konu-zemin: #1c4771;
+    --arama-test: #62f8ca;
+    --arama-test-zemin: #174a44;
+    --arama-ozet: #ffd777;
+    --arama-ozet-zemin: #4f3d1e;
+    --arama-sinav: #ff9ec8;
+    --arama-sinav-zemin: #542b45;
+    color-scheme: dark;
+}
+
+.arama-cubugu {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 44px;
+    padding: 0 9px 0 13px;
+    border: 1px solid var(--arama-kenar);
+    border-radius: 11px;
+    background: var(--arama-alan);
+}
+
+.global-arama[data-acik="true"] .arama-cubugu, .arama-cubugu:focus-within {
+    border-color: var(--arama-mor);
+    box-shadow: 0 0 0 1px var(--arama-mor);
+}
+
+.arama-cubugu > svg, .arama-panel-baslik > svg { width: 21px; height: 21px; flex: none; color: var(--arama-soluk); }
+.arama-cubugu input { flex: 1; min-width: 0; min-height: 40px; color: var(--arama-yazi); font-size: 15px; outline: none; }
+.arama-cubugu input::placeholder { color: var(--arama-soluk); opacity: .85; }
+.global-arama kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 7px;
+    border: 1px solid var(--arama-kenar);
+    border-radius: 6px;
+    color: var(--arama-yazi);
+    background: var(--arama-alan);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.arama-temizle, .arama-mobil-dugme, .arama-mobil-kapat {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 34px;
+    border-radius: 8px;
+    color: var(--arama-soluk);
+}
+
+.arama-temizle svg, .arama-mobil-dugme svg, .arama-mobil-kapat svg { width: 20px; height: 20px; }
+.arama-temizle:hover, .arama-mobil-dugme:hover, .arama-mobil-kapat:hover { color: var(--arama-mor); background: var(--arama-secim); }
+.arama-mobil-dugme, .arama-mobil-kapat { display: none; }
+
+.arama-paneli {
+    position: absolute;
+    z-index: 50;
+    top: calc(100% + 11px);
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: min(650px, calc(100vw - 330px));
+    max-height: calc(100dvh - 90px);
+    padding: 15px 16px 0;
+    border: 1px solid var(--arama-mor);
+    border-radius: 16px;
+    background: var(--arama-zemin);
+    box-shadow: 0 14px 32px rgb(12 17 36 / 21%);
+}
+
+.arama-panel-baslik { display: flex; align-items: center; gap: 10px; }
+.arama-panel-baslik h2 { flex: 1; font-size: 18px; font-weight: 700; }
+.arama-panel-baslik > span { color: var(--arama-soluk); font-size: 12px; }
+.arama-kategoriler { display: flex; flex-wrap: wrap; gap: 7px; }
+.arama-kategoriler button {
+    min-height: 33px;
+    padding: 3px 12px;
+    border: 1px solid var(--arama-kenar);
+    border-radius: 999px;
+    color: var(--arama-soluk);
+    background: var(--arama-alan);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.arama-kategoriler button:hover { color: var(--arama-mor); border-color: var(--arama-mor); }
+.arama-kategoriler button[aria-pressed="true"] { border-color: #704de9; color: #fff; background: #6041da; }
+.global-arama button:not(:disabled) { cursor: pointer; }
+.global-arama :is(button, a):focus-visible { outline: 2px solid var(--arama-mor); outline-offset: 2px; }
+
+.arama-liste { min-height: 0; padding: 2px 3px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.arama-grubu { display: grid; gap: 5px; }
+.arama-grubu + .arama-grubu { margin-top: 11px; }
+.arama-grubu[data-tur="dersler"] { --sonuc-renk: var(--arama-ders); --sonuc-zemin: var(--arama-ders-zemin); }
+.arama-grubu[data-tur="konular"] { --sonuc-renk: var(--arama-konu); --sonuc-zemin: var(--arama-konu-zemin); }
+.arama-grubu[data-tur="testler"] { --sonuc-renk: var(--arama-test); --sonuc-zemin: var(--arama-test-zemin); }
+.arama-grubu[data-tur="ozetler"] { --sonuc-renk: var(--arama-ozet); --sonuc-zemin: var(--arama-ozet-zemin); }
+.arama-grubu[data-tur="sinavlar"] { --sonuc-renk: var(--arama-sinav); --sonuc-zemin: var(--arama-sinav-zemin); }
+
+.arama-grup-baslik {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding-inline: 2px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.arama-grup-baslik svg { width: 19px; height: 19px; color: var(--sonuc-renk); }
+.arama-sonuc {
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1fr) 17px;
+    gap: 10px;
+    align-items: center;
+    min-height: 54px;
+    padding: 6px 11px;
+    border: 1px solid var(--arama-kenar);
+    border-radius: 11px;
+    background: var(--arama-satir);
+}
+
+.arama-sonuc:hover { border-color: var(--arama-mor); }
+.arama-sonuc[aria-selected="true"] { border-color: var(--arama-mor); background: var(--arama-secim); }
+.arama-sonuc-simge { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 9px; color: var(--sonuc-renk); background: var(--sonuc-zemin); }
+.arama-sonuc-simge svg { width: 23px; height: 23px; }
+.arama-sonuc-metin { display: grid; gap: 1px; min-width: 0; }
+.arama-sonuc-metin strong { font-size: 14px; font-weight: 700; }
+.arama-sonuc-metin span { color: var(--arama-soluk); font-size: 12px; }
+.arama-sonuc-metin :is(strong, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arama-sonuc-ok { width: 17px; height: 17px; color: var(--arama-soluk); }
+
+.arama-durum { display: grid; justify-items: center; gap: 5px; padding: 15px 7px; color: var(--arama-soluk); text-align: center; font-size: 13px; }
+.arama-durum strong { color: var(--arama-yazi); }
+.arama-tekrar { padding: 6px 10px; border-radius: 7px; color: var(--arama-mor); font-weight: 700; }
+.arama-tekrar:hover { background: var(--arama-secim); }
+.arama-yukleniyor { width: 18px; height: 18px; border: 2px solid var(--arama-kenar); border-right-color: var(--arama-mor); border-radius: 50%; }
+@media (prefers-reduced-motion: no-preference) {
+    .arama-yukleniyor { animation: arama-don 850ms linear infinite; }
+}
+@keyframes arama-don { to { transform: rotate(360deg); } }
+
+.arama-klavye-ipuclari {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-inline: -16px;
+    padding: 9px 15px;
+    border-top: 1px solid var(--arama-kenar);
+    color: var(--arama-soluk);
+    font-size: 12px;
+}
+.arama-klavye-ipuclari span { display: inline-flex; align-items: center; gap: 5px; }
+
+@media (max-width: 1023px) {
+    .global-arama { flex: none; margin-inline: 8px auto; }
+    .arama-mobil-dugme { display: grid; width: 40px; height: 40px; border: 1px solid var(--arama-kenar); }
+    .arama-mobil-kapat { display: grid; }
+    .arama-cubugu { display: none; position: fixed; inset: 70px 12px auto; height: 44px; z-index: 50; }
+    .global-arama[data-acik="true"] .arama-cubugu { display: flex; }
+    .arama-paneli { position: fixed; inset: 123px 12px auto; width: auto; max-height: calc(100dvh - 135px); }
+    .global-arama .arama-kisayol { display: none; }
+}
+
+@media (max-width: 550px) {
+    .arama-paneli { padding-inline: 12px; }
+    .arama-kategoriler { gap: 5px; }
+    .arama-kategoriler button { padding-inline: 8px; font-size: 11px; }
+    .arama-klavye-ipuclari { margin-inline: -12px; padding-inline: 10px; }
+    .arama-sonuc-metin strong { white-space: normal; overflow-wrap: anywhere; }
+}

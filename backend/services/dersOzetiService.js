@@ -100,7 +100,7 @@ const dersiGetir = async ({ kullaniciId, dersId }, DersModel) => {
     return ders;
 };
 
-const konuBilgisiniBul = (harita, konuId) => {
+export const konuBilgisiniBul = (harita, konuId) => {
     for (const anaKonu of harita?.anaKonular || []) {
         if (anaKonu.konuId === konuId) {
             const kaynakMateryalIds = [
@@ -496,7 +496,7 @@ const kaynakSurumleriniDogrula = async ({
     }
 };
 
-const kaynakSurumleriEslesiyor = (kaynakSurumleri, materyaller) => {
+export const kaynakSurumleriEslesiyor = (kaynakSurumleri, materyaller) => {
     if (!Array.isArray(kaynakSurumleri) || kaynakSurumleri.length === 0) return false;
     if (kaynakSurumleri.length !== materyaller.length) return false;
 
@@ -527,36 +527,32 @@ const konuKaynakImzasi = (hedef) => {
         .map(a=>`${kimlikMetni(a.materyalId)}:${kimlikMetni(a.islemeId)}:${a.parcaIndex}`).sort();
     return createHash("sha256").update(JSON.stringify([konu.konuId,keys])).digest("hex");
 };
-const kayitliOzetGuncelMi = async ({
-    kullaniciId,
-    dersId,
-    tur,
-    hedef,
-    ozet,
-}, deps) => {
-    if(konuKaynakImzasi(hedef)!==(ozet.konuKaynakImzasi||""))return false;
+export const kayitliOzetKaynakKosulu = (tur, hedef, ozet) => {
+    if (konuKaynakImzasi(hedef) !== (ozet.konuKaynakImzasi || "")) return null;
     const kaydedilmisSurumler = ozet.kaynakSurumleri?.length > 0
         ? ozet.kaynakSurumleri
         : ozet.kullanilanKaynaklar;
     if (!Array.isArray(kaydedilmisSurumler) || kaydedilmisSurumler.length === 0) {
-        return false;
+        return null;
     }
 
     // Yeni kayıtlarda tüm özet kapsamını karşılaştır. Eski kayıtlarda bu alan
     // bulunmadığı için yalnızca gerçekten kullanılan kaynak sürümlerini doğrula.
-    let materyalIds;
-    if (ozet.kaynakSurumleri?.length > 0) {
-        materyalIds = ozetKapsamiMateryalIds(tur, hedef);
-    } else {
-        materyalIds = kaydedilmisSurumler.map((kaynak) => kaynak.materyalId);
-    }
+    const materyalIds = ozet.kaynakSurumleri?.length > 0
+        ? ozetKapsamiMateryalIds(tur, hedef)
+        : kaydedilmisSurumler.map(kaynak => kaynak.materyalId);
+    return { kaydedilmisSurumler, materyalIds };
+};
 
+const kayitliOzetGuncelMi = async ({ kullaniciId, dersId, tur, hedef, ozet }, deps) => {
+    const kosul = kayitliOzetKaynakKosulu(tur, hedef, ozet);
+    if (!kosul) return false;
     const guncelMateryaller = await hazirMateryalleriGetir({
         kullaniciId,
         dersId,
-        materyalIds,
+        materyalIds: kosul.materyalIds,
     }, deps.MateryalModel);
-    return kaynakSurumleriEslesiyor(kaydedilmisSurumler, guncelMateryaller);
+    return kaynakSurumleriEslesiyor(kosul.kaydedilmisSurumler, guncelMateryaller);
 };
 
 const kaynaklariHazirla = async ({

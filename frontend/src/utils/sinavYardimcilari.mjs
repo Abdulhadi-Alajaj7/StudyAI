@@ -7,6 +7,7 @@ const ayBicimi = new Intl.DateTimeFormat("tr-TR", { timeZone: "UTC", month: "lon
 const gunBicimi = new Intl.DateTimeFormat("tr-TR", { timeZone: "UTC", day: "numeric", month: "long", weekday: "long" });
 
 export const sinavTurleri = { vize: "Vize", final: "Final", butunleme: "Bütünleme", quiz: "Quiz" };
+export const sinavOdakYolu = sinavId => `/panel/sinavlarim#sinav-${encodeURIComponent(sinavId)}`;
 export const hatirlatmaGunleri = [[0, "Sınav günü"], [1, "1 gün önce"], [3, "3 gün önce"], [7, "1 hafta önce"]];
 export const sinavNotSiniri = 1000;
 export const haftaGunleri = [

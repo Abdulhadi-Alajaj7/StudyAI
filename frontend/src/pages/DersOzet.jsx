@@ -818,8 +818,12 @@ function DersOzetIcerigi({ planGorevi, ilkSecim }) {
 
 export default function DersOzet() {
     const { dersId } = useParams();
-    const { state } = useLocation();
-    const ilkSecim = ozetGirdisiOlustur(state?.ozetSecimi ?? {});
+    const { state, search } = useLocation();
+    const sorgu = new URLSearchParams(search);
+    const baglantiSecimi = ozetGirdisiOlustur({
+        tur: sorgu.get("tur"), uzunluk: sorgu.get("uzunluk"), konuId: sorgu.get("konuId"), materyalId: sorgu.get("materyalId"),
+    });
+    const ilkSecim = baglantiSecimi ?? ozetGirdisiOlustur(state?.ozetSecimi ?? {});
     const gorev = usePlanGorevi("ozet", dersId);
     if (gorev?.yukleniyor) return <p role="status">Çalışma planı görevi yükleniyor…</p>;
     if (gorev?.hata) return <p role="alert">{gorev.hata}</p>;

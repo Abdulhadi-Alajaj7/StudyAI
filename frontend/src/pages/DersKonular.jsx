@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useOutletContext, useParams } from "react-router-dom";
+import { useLocation, useOutletContext, useParams } from "react-router-dom";
 import api from "../api";
 import kartApi from "../services/calismaKartlariApi.mjs";
 import { konuKartSayilariniHesapla } from "../utils/konuHaritasiSunumu.mjs";
@@ -10,6 +10,8 @@ import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
 function DersKonular() {
     const { isDark, ders } = useOutletContext();
     const { dersId } = useParams();
+    const { search, key } = useLocation();
+    const konuHedefi = new URLSearchParams(search).get("konu");
     const [veri, setVeri] = useState({ dersId: null, harita: null, materyaller: [], haritaHatasi: "", materyalHatasi: "" });
     const [kartVerisi, setKartVerisi] = useState({ dersId: null, sayilar: null });
     const [hakimiyetVerisi, setHakimiyetVerisi] = useState(null);
@@ -62,7 +64,8 @@ function DersKonular() {
         return () => c.abort();
     }, [dersId]);
     const yukleniyor = veri.dersId !== dersId;
-    return <DersKonuHaritasi key={dersId} ders={ders} isDark={isDark} harita={yukleniyor ? null : veri.harita}
+    return <DersKonuHaritasi key={konuHedefi ? `${dersId}:${key}` : dersId} ders={ders} isDark={isDark} harita={yukleniyor ? null : veri.harita}
+        konuHedefi={konuHedefi}
         adaptifTestYolu={`${dersDetayYolu(dersId, "testler")}#adaptif-test`}
         kartSayilari={kartVerisi.dersId === dersId ? kartVerisi.sayilar : null}
         konuHakimiyeti={hakimiyetVerisi?.dersId === dersId ? hakimiyetVerisi.altKonular : null}
