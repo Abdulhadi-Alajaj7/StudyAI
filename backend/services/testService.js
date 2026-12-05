@@ -617,6 +617,7 @@ const testOlusturTekIslem = async ({
             kaynaklar: kaynakVerisi.kaynaklar,
             izinliKonuIds: kaynakVerisi.izinliKonuIds,
             konuEslesmeleriZorunlu: kaynakVerisi.konuEslesmeleriZorunlu,
+            dogrulamaAsamasi: "testService",
         });
         asama = "KAYNAK_SURUM_DOGRULAMA";
         if (planDagiliminiGetir) await dersiGetir({ kullaniciId, dersId }, deps.DersModel);

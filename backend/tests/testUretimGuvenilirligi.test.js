@@ -77,29 +77,32 @@ test("aynı fiziksel kaynak konu etiketleri birleştirilerek bir kez gönderilir
 
 const kesinDagilimGirdisi = () => {
     const izinliKonuIds = [
-        { konuId: "dfa", baslik: "DFA", konuTuru: "alt" },
-        { konuId: "nfa", baslik: "NFA", konuTuru: "alt" },
+        { konuId: "X", baslik: "X Konusu", konuTuru: "alt" },
+        { konuId: "Y", baslik: "Y Konusu", konuTuru: "alt" },
     ];
     const kaynaklar = [
-        { anahtar: "K1", materyalId: "m1", dosyaAdi: "DFA.txt", parcaIndex: 0, konuIds: ["dfa"], icerik: "DFA deterministik sonlu otomattır." },
-        { anahtar: "K3", materyalId: "m3", dosyaAdi: "NFA.txt", parcaIndex: 0, konuIds: ["nfa"], icerik: "NFA deterministik olmayan sonlu otomattır." },
+        { anahtar: "K1", materyalId: "m1", dosyaAdi: "X1.txt", parcaIndex: 0, konuIds: ["X"], icerik: "X konusu kaynak 1." },
+        { anahtar: "K2", materyalId: "m2", dosyaAdi: "X2.txt", parcaIndex: 0, konuIds: ["X"], icerik: "X konusu kaynak 2." },
+        { anahtar: "K3", materyalId: "m3", dosyaAdi: "X3.txt", parcaIndex: 0, konuIds: ["X"], icerik: "X konusu kaynak 3." },
+        { anahtar: "K4", materyalId: "m4", dosyaAdi: "Y1.txt", parcaIndex: 0, konuIds: ["Y"], icerik: "Y konusu kaynak 1." },
+        { anahtar: "K5", materyalId: "m5", dosyaAdi: "Y2.txt", parcaIndex: 0, konuIds: ["Y"], icerik: "Y konusu kaynak 2." },
     ];
     const kesinKonuDagilimi = [
-        { konuId: "dfa", zorluk: "orta", adet: 1 },
-        { konuId: "nfa", zorluk: "orta", adet: 1 },
+        { konuId: "X", zorluk: "orta", adet: 1 },
+        { konuId: "Y", zorluk: "orta", adet: 1 },
     ];
     const sorular = [
         {
-            metin: "DFA geçiş fonksiyonu nasıldır?",
-            aciklama: "DFA her durum ve sembol için tek geçiş tanımlar.",
-            secenekler: ["Tek geçiş", "Çoklu geçiş", "Boş geçiş", "Rastgele"].map((m, i) => ({ anahtar: "ABCD"[i], metin: m })),
-            dogruCevap: "A", zorluk: "orta", konuId: "dfa", kaynakReferanslari: ["K1"],
+            metin: "X konusuyla ilgili soru nedir?",
+            aciklama: "Verilen kaynak metnine göre açıklanır.",
+            secenekler: ["Doğru", "Yanlış 1", "Yanlış 2", "Yanlış 3"].map((m, i) => ({ anahtar: "ABCD"[i], metin: m })),
+            dogruCevap: "A", zorluk: "orta", konuId: "X", kaynakReferanslari: ["K1"],
         },
         {
-            metin: "NFA ile epsilon geçişi yapılabilir mi?",
-            aciklama: "NFA epsilon geçişlerine izin verir.",
-            secenekler: ["Evet", "Hayır", "Yalnızca kökte", "Hiçbir zaman"].map((m, i) => ({ anahtar: "ABCD"[i], metin: m })),
-            dogruCevap: "A", zorluk: "orta", konuId: "nfa", kaynakReferanslari: ["K3"],
+            metin: "Y konusuyla ilgili soru nedir?",
+            aciklama: "Verilen kaynak metnine göre açıklanır.",
+            secenekler: ["Doğru", "Yanlış 1", "Yanlış 2", "Yanlış 3"].map((m, i) => ({ anahtar: "ABCD"[i], metin: m })),
+            dogruCevap: "A", zorluk: "orta", konuId: "Y", kaynakReferanslari: ["K4"],
         },
     ];
     return {
@@ -114,24 +117,27 @@ const kesinDagilimGirdisi = () => {
     };
 };
 
-test("kesin dağılımlı testte en az bir doğrudan konu kaynağı ile destekleyici kaynaklar ve normalizasyon kabul edilir", () => {
+test("kesin dağılımlı testte gönderilen paketteki herhangi bir geçerli kaynak ve normalizasyon kabul edilir", () => {
     for (const [referanslar, beklenen] of [
-        [["K1", "K3"], ["K1", "K3"]],
+        [["K1"], ["K1"]],
+        [["K1", "K4"], ["K1", "K4"]],
+        [["K4"], ["K4"]],
+        [["K4", "K5"], ["K4", "K5"]],
         [[" k1 "], ["K1"]],
-        [["k1", " K1 ", "K1"], ["K1"]],
-        [[" k1 ", " k3 "], ["K1", "K3"]],
+        [["k4", " K4 ", "K4"], ["K4"]],
+        [[" k1 ", " k4 "], ["K1", "K4"]],
     ]) {
         const { girdi, sorular } = kesinDagilimGirdisi();
         const sonuc = testSorulariniDogrula({
             sorular: [{ ...sorular[0], kaynakReferanslari: referanslar }, sorular[1]],
         }, girdi);
-        assert.equal(sonuc[0].konuId, "dfa");
+        assert.equal(sonuc[0].konuId, "X");
         assert.deepEqual(sonuc[0].kaynakReferanslari, beklenen);
     }
 });
 
-test("kesin dağılımlı testte eşleşmeyen, boş veya geçersiz kaynak referansları sessizce atılmaz ve KONU_KAYNAGI ile reddedilir", () => {
-    for (const referanslar of [["K3"], ["K1", "K99"], [], ["K1", "   "], ["K1", 123], ["   "]]) {
+test("kesin dağılımlı testte boş veya geçersiz kaynak referansları sessizce atılmaz ve KONU_KAYNAGI ile reddedilir", () => {
+    for (const referanslar of [["K99"], ["K1", "K99"], [], ["K1", "   "], ["K1", 123], ["   "]]) {
         const { girdi, sorular } = kesinDagilimGirdisi();
         assert.throws(
             () => testSorulariniDogrula({
@@ -145,9 +151,9 @@ test("kesin dağılımlı testte eşleşmeyen, boş veya geçersiz kaynak refera
 test("konu eşleşmesinin zorunlu olmadığı kesin dağılımlı ve normal test sözleşmeleri korunur", () => {
     const { girdi, sorular } = kesinDagilimGirdisi();
     const eskiHaritaSonucu = testSorulariniDogrula({
-        sorular: [{ ...sorular[0], kaynakReferanslari: [" k3 "] }, sorular[1]],
+        sorular: [{ ...sorular[0], kaynakReferanslari: [" k4 "] }, sorular[1]],
     }, { ...girdi, konuEslesmeleriZorunlu: false });
-    assert.deepEqual(eskiHaritaSonucu[0].kaynakReferanslari, ["K3"]);
+    assert.deepEqual(eskiHaritaSonucu[0].kaynakReferanslari, ["K4"]);
 
     const normal = ornekPaket([1]);
     const [normalSoru] = testSorulariniDogrula({
@@ -157,31 +163,31 @@ test("konu eşleşmesinin zorunlu olmadığı kesin dağılımlı ve normal test
     assert.deepEqual(normalSoru.kaynakReferanslari, ["K1"]);
 });
 
-test("Gemini test promptu tek konuId ve destekleyici kaynak kuralını içerir; pakette gönderilmeyen kaynak reddedilir", async () => {
+test("Gemini test promptu tek konuId ve esnek kaynak kullanımını içerir; pakette gönderilmeyen kaynak reddedilir", async () => {
     const oncekiButce = process.env.TEST_TEK_ISTEK_KAYNAK_KARAKTER_BUTCESI;
     process.env.TEST_TEK_ISTEK_KAYNAK_KARAKTER_BUTCESI = "30000";
     try {
         const { girdi, sorular } = kesinDagilimGirdisi();
         girdi.kaynaklar = [
             { ...girdi.kaynaklar[0], icerik: "D".repeat(12_000) },
-            { ...girdi.kaynaklar[1], icerik: "N".repeat(12_000) },
-            { anahtar: "K2", materyalId: "m2", dosyaAdi: "DFA-ek.txt", parcaIndex: 0, konuIds: ["dfa"], icerik: "E".repeat(10_000) },
+            { ...girdi.kaynaklar[3], icerik: "N".repeat(12_000) },
+            { ...girdi.kaynaklar[1], icerik: "E".repeat(10_000) },
         ];
         girdi.konuDagilimi = [
-            { konuId: "dfa", baslik: "DFA", adet: 1 },
-            { konuId: "nfa", baslik: "NFA", adet: 1 },
+            { konuId: "X", baslik: "X Konusu", adet: 1 },
+            { konuId: "Y", baslik: "Y Konusu", adet: 1 },
         ];
         girdi.zorlukDagilimi = { orta: 2 };
         girdi.modelAdi = "mock-model";
 
         const kabulMock = geminiTaklidi([{
-            sorular: [{ ...sorular[0], kaynakReferanslari: [" k1 ", "K3", "K1"] }, sorular[1]],
+            sorular: [{ ...sorular[0], kaynakReferanslari: [" k4 ", "K1", "K4"] }, sorular[1]],
         }]);
         const kabulSonucu = await geminiIleTestSorulariUret(girdi, kabulMock.bagimliliklar);
-        assert.deepEqual(kabulSonucu.sorular[0].kaynakReferanslari, ["K1", "K3"]);
-        assert.match(kabulMock.istekler[0].config.systemInstruction, /tek bir konuId/);
-        assert.match(kabulMock.istekler[0].config.systemInstruction, /öğrenme kazanımına/);
-        assert.match(kabulMock.istekler[0].contents, /destekleyici olabilir/);
+        assert.deepEqual(kabulSonucu.sorular[0].kaynakReferanslari, ["K4", "K1"]);
+        assert.match(kabulMock.istekler[0].config.systemInstruction, /tek bir tanesine bağlanmalıdır/);
+        assert.match(kabulMock.istekler[0].config.systemInstruction, /konu etiketi, kaynak kullanımını sınırlandırmaz/);
+        assert.match(kabulMock.istekler[0].contents, /konu etiketi kaynak kullanımını sınırlandırmaz/);
         assert.doesNotMatch(kabulMock.istekler[0].contents, /\[KAYNAK K2\]/);
 
         const redMock = geminiTaklidi([{

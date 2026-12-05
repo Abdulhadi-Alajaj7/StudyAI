@@ -24,6 +24,36 @@ const guvenliHataKaynagi = (deger) => [
     "yerel_sinir",
 ].includes(deger) ? deger : null;
 
+const KONU_KAYNAGI_NEDENLERI = new Set(["KAYNAK_BOS", "GECERSIZ_REFERANS", "KONU_ESLESMESI_YOK"]);
+const DOGRULAMA_ASAMALARI = new Set(["geminiService", "testService"]);
+
+const guvenliKaynakReferansListesi = (liste, { koruBosluk = false, sinir = 100 } = {}) => {
+    if (!Array.isArray(liste)) return null;
+    return liste.slice(0, sinir).map((deger) => {
+        if (typeof deger === "string") {
+            const ham = koruBosluk ? deger : deger.trim();
+            return ham.length > 32 ? `${ham.slice(0, 32)}...` : ham;
+        }
+        if (typeof deger === "number" || typeof deger === "boolean") return String(deger);
+        return `<${deger === null ? "null" : typeof deger}>`;
+    });
+};
+
+const guvenliKonuKaynagiTanilamasi = (veri) => {
+    if (!veri || typeof veri !== "object") return null;
+    return {
+        dogrulamaAsamasi: DOGRULAMA_ASAMALARI.has(veri.dogrulamaAsamasi) ? veri.dogrulamaAsamasi : null,
+        soruSiraNo: Number.isInteger(veri.soruSiraNo) && veri.soruSiraNo >= 1 ? veri.soruSiraNo : null,
+        konuId: guvenliMetin(veri.konuId, 120) ?? "",
+        gonderilenReferanslar: guvenliKaynakReferansListesi(veri.gonderilenReferanslar, { koruBosluk: true, sinir: 30 }),
+        normalizeEdilmisReferanslar: guvenliKaynakReferansListesi(veri.normalizeEdilmisReferanslar, { sinir: 30 }),
+        gecerliKaynakAnahtarlari: guvenliKaynakReferansListesi(veri.gecerliKaynakAnahtarlari, { sinir: 100 }),
+        eslesenKaynakAnahtarlari: guvenliKaynakReferansListesi(veri.eslesenKaynakAnahtarlari, { sinir: 100 }),
+        konuEslesmeleriZorunlu: guvenliBoolean(veri.konuEslesmeleriZorunlu),
+        neden: KONU_KAYNAGI_NEDENLERI.has(veri.neden) ? veri.neden : null,
+    };
+};
+
 export const testTanilamaEtkinMi = (ortam = process.env) => {
     const ayar = String(ortam.TEST_TANILAMA_LOGU || "").trim().toLowerCase();
     if (dogruDegerler.has(ayar)) return true;
@@ -76,6 +106,7 @@ export const testTanilamaKaydiOlustur = (girdi = {}, simdi = () => new Date()) =
     kaynakHazirlamaAltKodu: [
         "HAZIR_MATERYAL_YOK", "AKTIF_METIN_PARCASI_YOK", "ALT_KONU_KAYNAK_ESLESMESI_YOK", "KULLANILABILIR_KAYNAK_YOK",
     ].includes(girdi.kaynakHazirlamaAltKodu) ? girdi.kaynakHazirlamaAltKodu : null,
+    konuKaynagiTanilama: guvenliKonuKaynagiTanilamasi(girdi.konuKaynagiTanilama),
 });
 
 export const testTanilamaKaydiYaz = (

@@ -2,12 +2,16 @@ const SECENEKLER = ["A", "B", "C", "D"];
 const ZORLUKLAR = ["kolay", "orta", "zor"];
 
 export class TestDogrulamaHatasi extends Error {
-    constructor(altKod, mesaj = "Yapay zekâ geçerli test biçiminde yanıt vermedi. Lütfen yeniden deneyin.") {
+    constructor(altKod, mesaj = "Yapay zekâ geçerli test biçiminde yanıt vermedi. Lütfen yeniden deneyin.", ekTanilama = null) {
         super(mesaj);
         this.name = "TestDogrulamaHatasi";
         this.status = 422;
         this.kod = "TEST_HEDEFI_KARSILANAMADI";
-        this.tanilama = { asama: "TEST_DOGRULAMA", dogrulamaAltKodu: altKod };
+        this.tanilama = {
+            asama: "TEST_DOGRULAMA",
+            dogrulamaAltKodu: altKod,
+            ...(ekTanilama || {}),
+        };
     }
 }
 
@@ -48,6 +52,7 @@ const kaynakReferansiniNormalizeEt = (ref) => (
 
 export const testSorulariniDogrula = (veri, {
     soruSayisi, kaynaklar = [], izinliKonuIds = [], kesinKonuDagilimi, konuEslesmeleriZorunlu = true,
+    dogrulamaAsamasi = null,
 }) => {
     if (!Array.isArray(veri?.sorular) || veri.sorular.length !== soruSayisi) {
         throw new TestDogrulamaHatasi("SORU_SAYISI", `Yapay zekâ istenen ${soruSayisi} soruyu döndürmedi. Lütfen yeniden deneyin.`);
@@ -57,10 +62,11 @@ export const testSorulariniDogrula = (veri, {
             .map((k) => [kaynakReferansiniNormalizeEt(k?.anahtar), k])
             .filter(([anahtar]) => Boolean(anahtar))
     );
+    const gecerliKaynakAnahtarlari = [...kaynakHaritasi.keys()];
     const konular = new Map(izinliKonuIds.map((k) => [k.konuId, k]));
     const kotalar = new Map(kesinKonuDagilimi?.map(kota => [kota.konuId, { ...kota }]));
     const soruMetinleri = new Set();
-    const sorular = veri.sorular.map((ham) => {
+    const sorular = veri.sorular.map((ham, index) => {
         const dogruCevap = metin(ham?.dogruCevap, 1, "DOGRU_CEVAP").toUpperCase();
         if (!SECENEKLER.includes(dogruCevap)) throw new TestDogrulamaHatasi("DOGRU_CEVAP");
         if (!Array.isArray(ham.secenekler) || ham.secenekler.length !== 4) throw new TestDogrulamaHatasi("SECENEK_FORMATI");
@@ -79,10 +85,23 @@ export const testSorulariniDogrula = (veri, {
         if (kesinKonuDagilimi) {
             const kota = kotalar.get(konu?.konuId);
             if (!kota || kota.zorluk !== ham.zorluk || kota.adet < 1) throw new TestDogrulamaHatasi("KESIN_KONU_ZORLUK_KOTASI");
-            if (!referanslar.length || referanslar.length !== normalizeEdilmisReferanslar.length ||
-                (konuEslesmeleriZorunlu && !referanslar.some((ref) =>
-                    kaynakKonuKimlikleriniGetir(kaynakHaritasi.get(ref)).includes(konu.konuId)))) {
-                throw new TestDogrulamaHatasi("KONU_KAYNAGI");
+            if (!referanslar.length || referanslar.length !== normalizeEdilmisReferanslar.length) {
+                const eslesenKaynakAnahtarlari = gecerliKaynakAnahtarlari.filter((anahtar) =>
+                    kaynakKonuKimlikleriniGetir(kaynakHaritasi.get(anahtar)).includes(konu.konuId));
+                const neden = !hamReferanslar.length ? "KAYNAK_BOS" : "GECERSIZ_REFERANS";
+                throw new TestDogrulamaHatasi("KONU_KAYNAGI", undefined, {
+                    konuKaynagiTanilama: {
+                        dogrulamaAsamasi,
+                        soruSiraNo: index + 1,
+                        konuId: konu.konuId,
+                        gonderilenReferanslar: hamReferanslar,
+                        normalizeEdilmisReferanslar,
+                        gecerliKaynakAnahtarlari,
+                        eslesenKaynakAnahtarlari,
+                        konuEslesmeleriZorunlu: Boolean(konuEslesmeleriZorunlu),
+                        neden,
+                    },
+                });
             }
             const anahtar = soruMetni.replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
             if (soruMetinleri.has(anahtar)) throw new TestDogrulamaHatasi("TEKRAR_EDEN_SORU");

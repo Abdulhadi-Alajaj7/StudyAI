@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import mongoose from "mongoose";
 import { geminiIleTestSorulariUret } from "../services/geminiService.js";
+import { testOlustur } from "../services/testService.js";
 import { TANILAMA_ETIKETI, testTanilamaEtkinMi, testTanilamaKaydiYaz } from "../services/testTanilamaService.js";
 import { ornekPaket } from "./helpers/testUretimOrnekleri.js";
 const { girdi, sorular } = ornekPaket([1], "kolay");
@@ -213,4 +215,140 @@ test("kota türü, retry süresi ve gerçek işlem süresi yalnızca güvenli me
     assert.equal(kayit.toplamIslemSureMs, 5416);
     assert.equal(kayit.hataKaynagi, "yerel_sinir");
     assert.doesNotMatch(satirlar[0], /sentetik-/);
+});
+
+const konuKaynagiTestOrtami = ({ soruIndeksi = 1, yeniReferanslar, ikinciAsama = false }) => {
+    const kullaniciId = new mongoose.Types.ObjectId();
+    const dersId = new mongoose.Types.ObjectId();
+    const m1 = new mongoose.Types.ObjectId();
+    const m2 = new mongoose.Types.ObjectId();
+    const i1 = new mongoose.Types.ObjectId();
+    const i2 = new mongoose.Types.ObjectId();
+    const zincir = (deger) => ({ select() { return this; }, sort() { return this; }, async lean() { return deger; } });
+    const paket = ornekPaket([1, 1], "orta");
+    const uretilenSorular = paket.sorular.map((s, idx) => (
+        idx === soruIndeksi ? { ...s, kaynakReferanslari: yeniReferanslar } : s
+    ));
+    const harita = {
+        parcaAtamaSurumu: 1,
+        anaKonular: [{
+            konuId: "top-1", baslik: "Veri Yapıları", kaynakMateryalIds: [m1, m2],
+            altKonular: [
+                { konuId: "sub-0", baslik: "Yığın", kaynakMateryalIds: [m1] },
+                { konuId: "sub-1", baslik: "Kuyruk", kaynakMateryalIds: [m2] },
+            ],
+        }],
+        parcaKonuAtamalari: [
+            { materyalId: m1, islemeId: i1, parcaIndex: 0, konuIds: ["sub-0"] },
+            { materyalId: m2, islemeId: i2, parcaIndex: 0, konuIds: ["sub-1"] },
+        ],
+    };
+    const materyaller = [
+        { _id: m1, aktifIslemeId: i1, dosyaAdi: "Yigin.txt", durum: "hazir", kullaniciId, dersId },
+        { _id: m2, aktifIslemeId: i2, dosyaAdi: "Kuyruk.txt", durum: "hazir", kullaniciId, dersId },
+    ];
+    const parcalar = [
+        { materyalId: m1, islemeId: i1, parcaIndex: 0, kullaniciId, dersId, icerik: "GIZLI_KAYNAK_METNI_YIGIN" },
+        { materyalId: m2, islemeId: i2, parcaIndex: 0, kullaniciId, dersId, icerik: "GIZLI_KAYNAK_METNI_KUYRUK" },
+    ];
+    const loglar = [];
+    const bagimliliklar = {
+        DersModel: { findOne: () => zincir({ _id: dersId, dersAdi: "Veri Yapıları" }) },
+        KonuHaritasiModel: { findOne: () => zincir(harita) },
+        MateryalModel: { find: () => zincir(materyaller) },
+        MetinParcasiModel: { find: () => zincir(parcalar) },
+        TestModel: { async create() { throw new Error("Kaydedilmemeli"); } },
+        testTanilamaYaz: (girdi) => testTanilamaKaydiYaz(girdi, { etkin: true, logger: (s) => loglar.push(s) }),
+        geminiTestUret: ikinciAsama
+            ? async () => ({ sorular: uretilenSorular, model: "mock-model", apiCagriSayisi: 1 })
+            : (girdi, deps) => geminiIleTestSorulariUret(girdi, {
+                ...deps,
+                istekYonetimi: { yerAyir: () => () => {} },
+                istemci: {
+                    models: {
+                        generateContent: async () => ({
+                            text: JSON.stringify({ durum: "tamamlandi", sorular: uretilenSorular }),
+                            candidates: [{ finishReason: "STOP" }],
+                        }),
+                    },
+                },
+            }),
+    };
+    const istek = {
+        kullaniciId, dersId, kapsamTuru: "konu", konuId: "top-1", soruSayisi: 2, zorluk: "orta",
+        kaynak: "adaptif", planGorevId: new mongoose.Types.ObjectId(), calismaPlaniId: new mongoose.Types.ObjectId(),
+        planDagiliminiGetir: () => [
+            { konuId: "sub-0", zorluk: "orta", adet: 1 },
+            { konuId: "sub-1", zorluk: "orta", adet: 1 },
+        ],
+    };
+    return { istek, bagimliliklar, loglar };
+};
+
+test("KONU_KAYNAGI hatası nedenini ve doğrulama aşamasını güvenli biçimde yalnızca backend loguna yazar", async () => {
+    for (const [referanslar, beklenenNormalize, beklenenNeden, ikinciAsama] of [
+        [[], [], "KAYNAK_BOS", false],
+        [[" k2 ", "K99"], ["K2", "K99"], "GECERSIZ_REFERANS", false],
+        [[], [], "KAYNAK_BOS", true],
+        [["K99"], ["K99"], "GECERSIZ_REFERANS", true],
+    ]) {
+        const { istek, bagimliliklar, loglar } = konuKaynagiTestOrtami({
+            soruIndeksi: 1,
+            yeniReferanslar: referanslar,
+            ikinciAsama,
+        });
+        await assert.rejects(
+            testOlustur(istek, bagimliliklar),
+            (hata) => (
+                hata.status === 422 &&
+                hata.kod === "TEST_HEDEFI_KARSILANAMADI" &&
+                hata.message === "Yapay zekâ geçerli test biçiminde yanıt vermedi. Lütfen yeniden deneyin." &&
+                hata.tanilama?.dogrulamaAltKodu === "KONU_KAYNAGI"
+            )
+        );
+        assert.equal(loglar.length, 1);
+        assert.doesNotMatch(loglar[0], /GIZLI_KAYNAK_METNI|Kuyrukta elemanlar/);
+        const kayit = JSON.parse(loglar[0].slice(TANILAMA_ETIKETI.length + 1));
+        assert.deepEqual(kayit.konuKaynagiTanilama, {
+            dogrulamaAsamasi: ikinciAsama ? "testService" : "geminiService",
+            soruSiraNo: 2,
+            konuId: "sub-1",
+            gonderilenReferanslar: referanslar,
+            normalizeEdilmisReferanslar: beklenenNormalize,
+            gecerliKaynakAnahtarlari: ["K1", "K2"],
+            eslesenKaynakAnahtarlari: ["K2"],
+            konuEslesmeleriZorunlu: true,
+            neden: beklenenNeden,
+        });
+    }
+});
+
+test("konuKaynagiTanilama uzun veya geçersiz tipteki referansları güvenli biçimde kısaltır", () => {
+    const satirlar = [];
+    testTanilamaKaydiYaz({
+        dogrulamaAltKodu: "KONU_KAYNAGI",
+        konuKaynagiTanilama: {
+            dogrulamaAsamasi: "geminiService",
+            soruSiraNo: 1,
+            konuId: "sub-0",
+            gonderilenReferanslar: ["   ", "A".repeat(80), 42, null],
+            normalizeEdilmisReferanslar: ["", "A".repeat(80), ""],
+            gecerliKaynakAnahtarlari: ["K1"],
+            eslesenKaynakAnahtarlari: ["K1"],
+            konuEslesmeleriZorunlu: true,
+            neden: "GECERSIZ_REFERANS",
+        },
+    }, { etkin: true, logger: (s) => satirlar.push(s) });
+    const kayit = JSON.parse(satirlar[0].slice(TANILAMA_ETIKETI.length + 1));
+    assert.deepEqual(kayit.konuKaynagiTanilama.gonderilenReferanslar, [
+        "   ",
+        `${"A".repeat(32)}...`,
+        "42",
+        "<null>",
+    ]);
+    assert.deepEqual(kayit.konuKaynagiTanilama.normalizeEdilmisReferanslar, [
+        "",
+        `${"A".repeat(32)}...`,
+        "",
+    ]);
 });

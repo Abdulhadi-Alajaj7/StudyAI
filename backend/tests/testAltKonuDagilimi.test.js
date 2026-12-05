@@ -176,7 +176,7 @@ test("plan dağılımında fazla alt konu elenir ve kalan sorular düşük hâki
 });
 
 test("plan testi eksik kaynak veya yanlış zorlukla kaydedilmez", async () => {
-    for (const degisiklik of [{ kaynakReferanslari: ["K2"] }, { zorluk: "kolay" }]) {
+    for (const degisiklik of [{ kaynakReferanslari: [] }, { kaynakReferanslari: ["K99"] }, { zorluk: "kolay" }]) {
         const ortam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [
             { sorular: [{ ...sorular[0], ...degisiklik }, ...sorular.slice(1)] },
         ]);
@@ -189,16 +189,21 @@ test("plan testi eksik kaynak veya yanlış zorlukla kaydedilmez", async () => {
     }
 });
 
-test("iki doğrulama aşaması tutarlıdır: normalize edilen doğrudan kaynak + destekleyici kaynak kaydedilir, geçersiz veya gönderilmeyen reddedilir", async () => {
-    const ortam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [
-        { sorular: [{ ...sorular[0], kaynakReferanslari: [" k1 ", "K2", "K1"] }, ...sorular.slice(1)] },
-    ]);
-    const kayit = await testOlustur(planGirdisiniGetir(ortam.istek), ortam.bagimliliklar);
-    assert.equal(kayit.sorular[0].konuId, "sub-0");
-    assert.deepEqual(kayit.sorular[0].kaynakReferanslari, ["K1", "K2"]);
-    assert.equal(kayit.sorular[0].kaynaklar.length, 2);
+test("iki doğrulama aşaması tutarlıdır: paketteki diğer konu kaynağı ile normalize edilen referanslar kaydedilir, geçersiz veya gönderilmeyen reddedilir", async () => {
+    for (const [referanslar, beklenen, materyalSayisi] of [
+        [[" k1 ", "K2", "K1"], ["K1", "K2"], 2],
+        [[" k2 "], ["K2"], 1],
+    ]) {
+        const ortam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [
+            { sorular: [{ ...sorular[0], kaynakReferanslari: referanslar }, ...sorular.slice(1)] },
+        ]);
+        const kayit = await testOlustur(planGirdisiniGetir(ortam.istek), ortam.bagimliliklar);
+        assert.equal(kayit.sorular[0].konuId, "sub-0");
+        assert.deepEqual(kayit.sorular[0].kaynakReferanslari, beklenen);
+        assert.equal(kayit.sorular[0].kaynaklar.length, materyalSayisi);
+    }
 
-    for (const gecersiz of [["K1", "K99"], ["K1", "   "], ["K2"]]) {
+    for (const gecersiz of [["K1", "K99"], ["K1", "   "], ["K99"], []]) {
         const redOrtam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [
             { sorular: [{ ...sorular[0], kaynakReferanslari: gecersiz }, ...sorular.slice(1)] },
         ]);
