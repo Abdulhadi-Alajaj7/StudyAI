@@ -21,7 +21,10 @@ import { haritadanKonuHakimiyetiniGetir } from "../services/konuHakimiyetService
 import { yanlislariGetir } from "../services/yanlislarService.js";
 import { kayitliDersOzetiniGetir } from "../services/dersOzetiService.js";
 import { enYakinSinavlariBul, planAnaKonusunuSec, planDersleriniSirala, planGunu } from "../utils/calismaPlaniOnceligi.js";
-import { gorevBaslat, gorevTamamlanmasiniKontrolEt, planGetir, planOlustur, planlariListele, planTestBaslat, planYenile } from "../services/calismaPlaniService.js";
+import {
+    gorevBaslat, gorevTamamlanmasiniKontrolEt, planGetir, planOlustur, planlariListele,
+    planTestBaslat, planTestOnerisi, planYenile,
+} from "../services/calismaPlaniService.js";
 
 const id = () => new mongoose.Types.ObjectId();
 const ayni = (a, b) => String(a) === String(b);
@@ -498,4 +501,58 @@ test("Yeni plan yaşam döngüsü ve eski alt konu kayıtları sahiplik ve gerç
     assert.deepEqual(sonuc.sonuc, tamamlanan.sonuc);
     assert.equal((await api(`/${aktifPlanId}`, kullaniciId)).status, 404);
     assert.equal((await planOlustur(kullaniciId, String(yarisanDers._id))).yeni, true);
+});
+
+test("Çalışma planı adaptif testi 1-6 alt konu için 5, 10, 15 ve 20 soruyu önerir ve tamamlanmasını eşitler", async t => {
+    const komut = sonuc => ({
+        select() { return this; }, sort() { return this; }, lean() { return this; }, session() { return this; },
+        then(resolve, reject) { return Promise.resolve(sonuc).then(resolve, reject); },
+        cursor() { return { async *[Symbol.asyncIterator]() {}, async close() {} }; },
+    });
+    const kullaniciId = id(), dersId = id(), planId = id(), gorevId = id();
+    const gun = planGunu();
+    let altKonular = [], tamamlananTest = null;
+    let planBelgesi;
+
+    t.mock.method(Ders, "findOne", () => komut({ _id: dersId, kullaniciId, dersAdi: "Algoritmalar", materyallerOnaylandi: true }));
+    t.mock.method(KonuHaritasi, "findOne", () => komut({
+        dersId, kullaniciId, durum: "hazir",
+        anaKonular: [{ konuId: "ana", baslik: "Ana Konu", altKonular }],
+    }));
+    t.mock.method(GunlukPlan, "findOne", () => komut(GunlukPlan.hydrate(planBelgesi)));
+    t.mock.method(GunlukPlan.prototype, "save", async function () {
+        planBelgesi = this.toObject();
+        return this;
+    });
+    t.mock.method(Test, "findOne", () => komut(tamamlananTest));
+    t.mock.method(Test, "find", () => komut([]));
+    t.mock.method(Sinav, "find", () => komut([]));
+
+    for (const [altKonuSayisi, beklenenSoru] of [[1, 5], [2, 10], [3, 15], [4, 20], [5, 20], [6, 20]]) {
+        altKonular = Array.from({ length: altKonuSayisi }, (_, i) => ({
+            konuId: `alt-${i}`, baslik: `Alt ${i}`, sira: i + 1,
+        }));
+        planBelgesi = new GunlukPlan({
+            _id: planId, kullaniciId, dersId, dersAdi: "Algoritmalar", gun, aktifDersGunu: gun,
+            konuId: "ana", konuAdi: "Ana Konu", kapsam: "ana", gerekce: "Test",
+            gorevler: [{ _id: gorevId, tur: "adaptif", dersId, konuId: "ana", durum: "devam_ediyor", baslamaTarihi: new Date(0) }],
+        }).toObject();
+        tamamlananTest = null;
+
+        const oneri = await planTestOnerisi(kullaniciId, String(planId), String(gorevId));
+        assert.equal(oneri.oneri.soruSayisi, beklenenSoru);
+
+        tamamlananTest = {
+            _id: gorevId, planGorevId: gorevId, calismaPlaniId: planId, kullaniciId, dersId,
+            durum: "tamamlandi", konuId: "ana", kaynak: "adaptif", soruSayisi: beklenenSoru,
+            tamamlanmaTarihi: new Date(),
+            sorular: Array.from({ length: beklenenSoru }, (_, i) => ({
+                _id: id(), konuId: `alt-${i % altKonuSayisi}`, dogruCevap: "A", ogrenciCevabi: "A",
+            })),
+        };
+        const guncel = await planGetir(kullaniciId, String(planId));
+        assert.equal(guncel.durum, "tamamlandi");
+        assert.equal(guncel.gorevler[0].durum, "tamamlandi");
+        assert.equal(String(guncel.gorevler[0].tamamlayanKayitId), String(gorevId));
+    }
 });

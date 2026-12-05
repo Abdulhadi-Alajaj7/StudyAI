@@ -412,8 +412,12 @@ const kaynaklariHazirla = async ({
         konular = konular.filter(konu => izinliIds.has(konu.konuId));
     }
 
+    const hedefSoruSayisi = kesinKonuDagilimi
+        ? kesinKonuDagilimi.reduce((toplam, konu) => toplam + konu.adet, 0)
+        : soruSayisi;
+
     // Her konuya bir soru isteniyorsa, soru sayısı konu sayısından az olamaz.
-    if (konular.length > soruSayisi) {
+    if (konular.length > hedefSoruSayisi) {
         throw new TestSistemiHatasi(
             `Bu kapsamda ${konular.length} konu var. Her konuya en az bir soru için daha yüksek soru sayısı seçin.`,
             { status: 422, kod: "ALT_KONU_SORU_SAYISI_YETERSIZ" }
@@ -421,8 +425,8 @@ const kaynaklariHazirla = async ({
     }
     // Eşit bölünebildiğinde eşit dağıtım iste, diğer durumlarda Gemini
     // kalan soruları içeriğe göre dağıtsın. Bu kural kayıt öncesinde de doğrulanır.
-    const esitAdet = konular.length && soruSayisi % konular.length === 0
-        ? soruSayisi / konular.length : null;
+    const esitAdet = konular.length && hedefSoruSayisi % konular.length === 0
+        ? hedefSoruSayisi / konular.length : null;
     const konuDagilimi = kesinKonuDagilimi ?? konular.map((konu) => ({
         konuId: konu.konuId,
         baslik: konu.baslik,
@@ -471,6 +475,7 @@ const kaynaklariHazirla = async ({
         materyaller,
         konuEslesmeleriZorunlu: yeniAtamalar,
         kesinKonuDagilimi,
+        soruSayisi: hedefSoruSayisi,
         kaynaklar: kaynakKayitlariniOlustur(benzersizParcalar, materyaller),
         konuDagilimi,
         izinliKonuIds: (konular.length ? konular : tumKonular)
@@ -582,12 +587,14 @@ const testOlusturTekIslem = async ({
             ),
         });
         const { kesinKonuDagilimi } = kaynakVerisi;
+        const hedefSoruSayisi = kaynakVerisi.soruSayisi ?? soruSayisi;
+        tanilama.istenenSoruSayisi = hedefSoruSayisi;
         const zorlukDagilimi = kesinKonuDagilimi
             ? kesinKonuDagilimi.reduce((dagilim, konu) => {
                 dagilim[konu.zorluk] = (dagilim[konu.zorluk] ?? 0) + konu.adet;
                 return dagilim;
             }, {})
-            : zorlukDagiliminiOlustur(zorluk, soruSayisi);
+            : zorlukDagiliminiOlustur(zorluk, hedefSoruSayisi);
         asama = "GEMINI_URETIMI";
         // Tek üretim; kalite kuralları prompt içinde, ek onarım isteği yok.
         const geminiSonucu = await deps.geminiTestUret({
@@ -596,7 +603,7 @@ const testOlusturTekIslem = async ({
             hedefBasligi: hedef.materyal
                 ? (hedef.materyal.orijinalDosyaAdi || hedef.materyal.dosyaAdi)
                 : (hedef.konu?.baslik || ders.dersAdi),
-            soruSayisi,
+            soruSayisi: hedefSoruSayisi,
             zorlukDagilimi,
             konuDagilimi: kaynakVerisi.konuDagilimi,
             kesinKonuDagilimi,
@@ -611,7 +618,7 @@ const testOlusturTekIslem = async ({
             ? geminiSonucu.apiCagriSayisi : null;
         asama = "TEST_DOGRULAMA";
         const denetimliSorular = testSorulariniDogrula(geminiSonucu, {
-            soruSayisi, zorlukDagilimi,
+            soruSayisi: hedefSoruSayisi, zorlukDagilimi,
             konuDagilimi: kaynakVerisi.konuDagilimi,
             kesinKonuDagilimi,
             kaynaklar: kaynakVerisi.kaynaklar,
@@ -640,8 +647,8 @@ const testOlusturTekIslem = async ({
             materyalId: kapsamTuru === "materyal" ? materyalId : null,
             konuId: kapsamTuru === "konu" ? konuId : "",
             konuBasligi: hedef.konu?.baslik || "",
-            soruSayisi,
-            istenenSoruSayisi: soruSayisi,
+            soruSayisi: hedefSoruSayisi,
+            istenenSoruSayisi: hedefSoruSayisi,
             eksikSoruNedeni: "",
             zorluk,
             sorular: denetimliSorular,

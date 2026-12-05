@@ -12,14 +12,17 @@ const kurallar = {
 
 export const planTestSoruSayisi = 20;
 
+export const planTestSoruSayisiniHesapla = (altKonuSayisi) => Math.min(altKonuSayisi * 5, planTestSoruSayisi);
+
 export function planTestDagiliminiOlustur(altKonular, analiz) {
+    const toplamSoru = planTestSoruSayisiniHesapla(altKonular.length);
     const sonuclar = new Map(analiz.map(konu => [konu.konuId, konu]));
     const adaylar = altKonular.map(konu => ({ konuId: konu.konuId, sonuc: sonuclar.get(konu.konuId) }));
     adaylar.sort((a, b) => (a.sonuc?.gosterimYuzdesi ?? -1) - (b.sonuc?.gosterimYuzdesi ?? -1));
-    const secilenler = adaylar.slice(0, planTestSoruSayisi);
+    const secilenler = adaylar.slice(0, toplamSoru);
     return secilenler.map(({ konuId, sonuc }, sira) => ({
         konuId,
-        adet: Math.floor(planTestSoruSayisi / secilenler.length) + Number(sira < planTestSoruSayisi % secilenler.length),
+        adet: Math.floor(toplamSoru / secilenler.length) + Number(sira < toplamSoru % secilenler.length),
         zorluk: kurallar[sonuc?.durum ?? "yeterli_veri_yok"].zorluk,
     }));
 }

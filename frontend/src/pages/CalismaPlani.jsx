@@ -445,22 +445,25 @@ function PlanAdimi({ plan, gorev, isDark, mesgul, tamamla, atla, testBaslat, tes
             aciklama="Bu konuya ait tekrar edilmesi gereken yanlış sorun bulunmuyor. Adaptif teste geçebilirsin.">
             <button type="button" className={`${birincil} w-full max-w-64`} disabled={mesgul} onClick={atla}>Sonraki Adıma Geç</button>
         </AdimPaneli>} />;
-    if (gorev.tur === "adaptif") return <AdimPaneli isDark={isDark} simge={ClipboardDocumentListIcon} baslik="Bilgini Test Et" aciklama={plan.konuAdi}>
-        <dl className="grid w-full max-w-md grid-cols-2 gap-2 sm:gap-4">
-            {[[DocumentTextIcon, "Soru", "20"], [ChartBarIcon, "Zorluk Seviyesi", "Adaptif"]].map(([Simge, etiket, deger]) =>
-                <div key={etiket} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 rounded-xl border border-slate-500/25 bg-violet-500/5 p-2.5 text-left sm:p-4">
-                    <Simge className="row-span-2 size-5 text-violet-500 sm:size-6" aria-hidden="true" />
-                    <dt className={`col-start-2 row-start-2 text-xs ${ikincil(isDark)}`}>{etiket}</dt>
-                    <dd className="col-start-2 row-start-1 font-bold sm:text-lg">{deger}</dd>
-                </div>)}
-        </dl>
-        <p className={`text-sm ${ikincil(isDark)}`}>Performansına göre hazırlanan sorularla konu hâkimiyetini değerlendir.</p>
-        <button type="button" className={`${birincil} w-full max-w-64`} disabled={mesgul}
-            onClick={plan.devamEdenTestId ? () => testeGit(plan.devamEdenTestId) : testBaslat}>
-            <PlayCircleIcon className="size-5" aria-hidden="true" />
-            {plan.devamEdenTestId ? "Teste Devam Et" : mesgul ? "Test hazırlanıyor…" : "Testi Oluştur"}
-        </button>
-    </AdimPaneli>;
+    if (gorev.tur === "adaptif") {
+        const soruSayisi = plan.altKonular?.length ? String(Math.min(plan.altKonular.length * 5, 20)) : "20";
+        return <AdimPaneli isDark={isDark} simge={ClipboardDocumentListIcon} baslik="Bilgini Test Et" aciklama={plan.konuAdi}>
+            <dl className="grid w-full max-w-md grid-cols-2 gap-2 sm:gap-4">
+                {[[DocumentTextIcon, "Soru", soruSayisi], [ChartBarIcon, "Zorluk Seviyesi", "Adaptif"]].map(([Simge, etiket, deger]) =>
+                    <div key={etiket} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 rounded-xl border border-slate-500/25 bg-violet-500/5 p-2.5 text-left sm:p-4">
+                        <Simge className="row-span-2 size-5 text-violet-500 sm:size-6" aria-hidden="true" />
+                        <dt className={`col-start-2 row-start-2 text-xs ${ikincil(isDark)}`}>{etiket}</dt>
+                        <dd className="col-start-2 row-start-1 font-bold sm:text-lg">{deger}</dd>
+                    </div>)}
+            </dl>
+            <p className={`text-sm ${ikincil(isDark)}`}>Performansına göre hazırlanan sorularla konu hâkimiyetini değerlendir.</p>
+            <button type="button" className={`${birincil} w-full max-w-64`} disabled={mesgul}
+                onClick={plan.devamEdenTestId ? () => testeGit(plan.devamEdenTestId) : testBaslat}>
+                <PlayCircleIcon className="size-5" aria-hidden="true" />
+                {plan.devamEdenTestId ? "Teste Devam Et" : mesgul ? "Test hazırlanıyor…" : "Testi Oluştur"}
+            </button>
+        </AdimPaneli>;
+    }
     return <div className={`space-y-4 rounded-2xl border p-5 ${panel(isDark)}`}>
         <div>
             <h3 className="text-lg font-bold">{plan.konuAdi}</h3>

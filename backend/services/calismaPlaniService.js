@@ -9,7 +9,10 @@ import { hakimiyetleriGrupla, haritadanKonuHakimiyetiniGetir, haritalardanKonuHa
 import { derslerinSinavlariniGetir } from "./sinavService.js";
 import { bekleyenTekrarSayisiniHesapla, tekrarVadesiKosulu } from "./aralikliTekrarService.js";
 import { dersKartlariGorunurMu } from "./calismaKartiService.js";
-import { adaptifTestOlustur, adaptifTestOnerisiniGetir, planTestDagiliminiOlustur, planTestSoruSayisi } from "./adaptifTestService.js";
+import {
+    adaptifTestOlustur, adaptifTestOnerisiniGetir, planTestDagiliminiOlustur, planTestSoruSayisi,
+    planTestSoruSayisiniHesapla,
+} from "./adaptifTestService.js";
 import { testOlustur } from "./testService.js";
 import { TEKRAR_SORU_SINIRI, tekrarEdilebilirYanlisKimlikleriniGetir, tekrarTestiOlustur, yanlislariGetir } from "./yanlislarService.js";
 import { kayitliDersOzetiniGetir } from "./dersOzetiService.js";
@@ -132,7 +135,7 @@ async function kayitlariEsitle(plan, kaynak, simdi) {
         const test = await Test.findOne({
             _id: gorev._id, planGorevId: gorev._id, calismaPlaniId: plan._id,
             kullaniciId: plan.kullaniciId, dersId: plan.dersId, durum: "tamamlandi",
-        }).select("kaynak konuId tamamlanmaTarihi sorular.konuId sorular.tekrarSoruId").lean();
+        }).select("kaynak konuId soruSayisi tamamlanmaTarihi sorular.konuId sorular.tekrarSoruId").lean();
         if (!test?.tamamlanmaTarihi || test.tamamlanmaTarihi < gorev.baslamaTarihi) return;
         const altIds = new Set(kaynak.ana.altKonular.map(alt => alt.konuId));
         if (!test.sorular.every(soru => altIds.has(soru.konuId))) return;
@@ -141,7 +144,9 @@ async function kayitlariEsitle(plan, kaynak, simdi) {
             if (test.kaynak !== "tekrar" || test.sorular.length !== ids.size ||
                 !test.sorular.every(soru => ids.delete(String(soru.tekrarSoruId)))) return;
         } else {
-            if (test.kaynak !== "adaptif" || test.konuId !== plan.konuId || test.sorular.length !== planTestSoruSayisi) return;
+            if (test.kaynak !== "adaptif" || test.konuId !== plan.konuId ||
+                !test.sorular.length || test.sorular.length > planTestSoruSayisi ||
+                (test.soruSayisi != null && test.sorular.length !== test.soruSayisi)) return;
             const hakimiyet = await planHakimiyetiniGetir(plan, kaynak);
             plan.bitisHakimiyeti = hakimiyet.gosterimYuzdesi;
             plan.bitisHakimiyetOnDegerlendirme = hakimiyet.onDegerlendirme;
@@ -612,9 +617,18 @@ async function testGoreviniGetir(kullaniciId, planId, gorevId) {
 }
 
 export async function planTestOnerisi(kullaniciId, planId, gorevId) {
-    const { dersId, konuId, gorev, plan } = await testGoreviniGetir(kullaniciId, planId, gorevId);
+    const { dersId, konuId, gorev, plan, kaynak } = await testGoreviniGetir(kullaniciId, planId, gorevId);
     if (gorev.tur === "yanlis") throw yok();
-    if (anaPlan(plan)) return { dersId, oneri: { konuId, konuBasligi: plan.konuAdi, soruSayisi: planTestSoruSayisi } };
+    if (anaPlan(plan)) {
+        return {
+            dersId,
+            oneri: {
+                konuId,
+                konuBasligi: plan.konuAdi,
+                soruSayisi: planTestSoruSayisiniHesapla(kaynak.konu.altKonular.length),
+            },
+        };
+    }
     return { dersId, oneri: await adaptifTestOnerisiniGetir({ kullaniciId, dersId, konuId }) };
 }
 
@@ -719,7 +733,8 @@ async function planTestiniHazirla(kullaniciId, planId, gorevId, soruIds) {
             const analiz = await haritadanKonuHakimiyetiniGetir({ kullaniciId, dersId }, { anaKonular: [kaynak.konu] });
             const test = await testOlustur({
                 kullaniciId, dersId, konuId, kapsamTuru: "konu", kaynak: "adaptif",
-                planGorevId: gorev._id, calismaPlaniId: plan._id, soruSayisi: planTestSoruSayisi,
+                planGorevId: gorev._id, calismaPlaniId: plan._id,
+                soruSayisi: planTestSoruSayisiniHesapla(kaynak.konu.altKonular.length),
                 planTestiniKaydet,
                 planDagiliminiGetir: uygunlar => planTestDagiliminiOlustur(uygunlar, analiz),
             });

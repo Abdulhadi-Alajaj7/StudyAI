@@ -171,9 +171,41 @@ test("plan dağılımında fazla alt konu elenir ve kalan sorular düşük hâki
     const secilen = planTestDagiliminiOlustur(altlar, analiz);
     assert.deepEqual(secilen.map(konu => konu.konuId), ["22", ...altlar.slice(0, 19).map(alt => alt.konuId)]);
     assert.equal(secilen.every(konu => konu.adet === 1), true);
-    const ucKonu = planTestDagiliminiOlustur(altlar.slice(0, 3), analiz);
-    assert.deepEqual(ucKonu.map(konu => konu.adet), [7, 7, 6]);
+    assert.deepEqual(planTestDagiliminiOlustur(altlar.slice(0, 1), analiz).map(konu => konu.adet), [5]);
+    assert.deepEqual(planTestDagiliminiOlustur(altlar.slice(0, 2), analiz).map(konu => konu.adet), [5, 5]);
+    assert.deepEqual(planTestDagiliminiOlustur(altlar.slice(0, 3), analiz).map(konu => konu.adet), [5, 5, 5]);
+    assert.deepEqual(planTestDagiliminiOlustur(altlar.slice(0, 4), analiz).map(konu => konu.adet), [5, 5, 5, 5]);
+    assert.deepEqual(planTestDagiliminiOlustur(altlar.slice(0, 5), analiz).map(konu => konu.adet), [4, 4, 4, 4, 4]);
+    assert.deepEqual(planTestDagiliminiOlustur(altlar.slice(0, 6), analiz).map(konu => konu.adet), [4, 4, 3, 3, 3, 3]);
 });
+
+for (const [uygunSayisi, dagilim] of [
+    [1, [5]],
+    [2, [5, 5]],
+    [3, [5, 5, 5]],
+    [4, [5, 5, 5, 5]],
+    [5, [4, 4, 4, 4, 4]],
+]) {
+    test(`plan testi uygun ${uygunSayisi} alt konu için ${uygunSayisi * 5 > 20 ? 20 : uygunSayisi * 5} soruyu kaynak uygunluk kontrolüne göre üretir`, async () => {
+        const ortam = ortamOlustur(dagilim);
+        // Haritada ek kaynaksız alt konular olsa bile yalnızca uygun alt konular sayılmalıdır.
+        ortam.harita.anaKonular[0].altKonular.push(
+            { konuId: "kaynaksiz-a", baslik: "Kaynaksız A", kaynakMateryalIds: [] },
+            { konuId: "kaynaksiz-b", baslik: "Kaynaksız B", kaynakMateryalIds: [] },
+        );
+        const beklenenToplam = Math.min(uygunSayisi * 5, 20);
+        const kayit = await testOlustur(planGirdisiniGetir({
+            ...ortam.istek,
+            konuId: "top-veri",
+            soruSayisi: 20,
+        }), ortam.bagimliliklar);
+        assert.equal(kayit.soruSayisi, beklenenToplam);
+        assert.equal(kayit.istenenSoruSayisi, beklenenToplam);
+        assert.equal(kayit.sorular.length, beklenenToplam);
+        assert.deepEqual(dagilim.map((_, i) => kayit.sorular.filter(s => s.konuId === `sub-${i}`).length), dagilim);
+        assert.match(JSON.stringify(ortam.mock.istekler[0].contents), new RegExp(`Tam ${beklenenToplam} soru üret\\.`));
+    });
+}
 
 test("plan testi eksik kaynak veya yanlış zorlukla kaydedilmez", async () => {
     for (const degisiklik of [{ kaynakReferanslari: [] }, { kaynakReferanslari: ["K99"] }, { zorluk: "kolay" }]) {
