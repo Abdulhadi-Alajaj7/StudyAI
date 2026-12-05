@@ -189,6 +189,52 @@ test("plan testi eksik kaynak veya yanlış zorlukla kaydedilmez", async () => {
     }
 });
 
+test("iki doğrulama aşaması tutarlıdır: normalize edilen doğrudan kaynak + destekleyici kaynak kaydedilir, geçersiz veya gönderilmeyen reddedilir", async () => {
+    const ortam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [
+        { sorular: [{ ...sorular[0], kaynakReferanslari: [" k1 ", "K2", "K1"] }, ...sorular.slice(1)] },
+    ]);
+    const kayit = await testOlustur(planGirdisiniGetir(ortam.istek), ortam.bagimliliklar);
+    assert.equal(kayit.sorular[0].konuId, "sub-0");
+    assert.deepEqual(kayit.sorular[0].kaynakReferanslari, ["K1", "K2"]);
+    assert.equal(kayit.sorular[0].kaynaklar.length, 2);
+
+    for (const gecersiz of [["K1", "K99"], ["K1", "   "], ["K2"]]) {
+        const redOrtam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [
+            { sorular: [{ ...sorular[0], kaynakReferanslari: gecersiz }, ...sorular.slice(1)] },
+        ]);
+        await assert.rejects(
+            testOlustur(planGirdisiniGetir(redOrtam.istek), redOrtam.bagimliliklar),
+            hata => hata.kod === "TEST_HEDEFI_KARSILANAMADI" && hata.tanilama?.dogrulamaAltKodu === "KONU_KAYNAGI"
+        );
+        assert.equal(redOrtam.kaydiGetir(), undefined);
+    }
+
+    const oncekiButce = process.env.TEST_TEK_ISTEK_KAYNAK_KARAKTER_BUTCESI;
+    process.env.TEST_TEK_ISTEK_KAYNAK_KARAKTER_BUTCESI = "30000";
+    try {
+        const butceOrtam = ortamOlustur([4, 4, 4, 4, 4], ({ sorular }) => [
+            { sorular: [{ ...sorular[0], kaynakReferanslari: ["K1", "K2"] }, ...sorular.slice(1)] },
+        ]);
+        for (const parca of butceOrtam.parcalar) parca.icerik = "X".repeat(5_500);
+        butceOrtam.parcalar.push({ ...butceOrtam.parcalar[0], parcaIndex: 1, icerik: "Y".repeat(5_500) });
+        butceOrtam.harita.parcaKonuAtamalari.push({
+            materyalId: butceOrtam.materyaller[0]._id,
+            islemeId: butceOrtam.materyaller[0].aktifIslemeId,
+            parcaIndex: 1,
+            konuIds: ["sub-0"],
+        });
+        await assert.rejects(
+            testOlustur(planGirdisiniGetir(butceOrtam.istek), butceOrtam.bagimliliklar),
+            hata => hata.kod === "TEST_HEDEFI_KARSILANAMADI" && hata.tanilama?.dogrulamaAltKodu === "KONU_KAYNAGI"
+        );
+        assert.equal(butceOrtam.kaydiGetir(), undefined);
+        assert.doesNotMatch(JSON.stringify(butceOrtam.mock.istekler[0].contents), /\[KAYNAK K2\]/);
+    } finally {
+        if (oncekiButce === undefined) delete process.env.TEST_TEK_ISTEK_KAYNAK_KARAKTER_BUTCESI;
+        else process.env.TEST_TEK_ISTEK_KAYNAK_KARAKTER_BUTCESI = oncekiButce;
+    }
+});
+
 for (const dagilim of [[2, 2, 2, 2, 2], [4, 4, 4, 4, 4], [3, 3, 3, 3], [2, 2, 1, 1, 1], [3, 1, 1, 1, 1], [5]]) {
     test(`servis → Gemini taklidi → MongoDB şeması: ${dagilim} dağılımı eksiksiz kaydedilir`, async () => {
         const ortam = ortamOlustur(dagilim);

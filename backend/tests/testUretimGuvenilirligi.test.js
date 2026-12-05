@@ -74,3 +74,125 @@ test("aynı fiziksel kaynak konu etiketleri birleştirilerek bir kez gönderilir
     await geminiIleTestSorulariUret({ ...girdi, kaynaklar }, mock.bagimliliklar);
     assert.equal((mock.istekler[0].contents.match(/\[KAYNAK /g) || []).length, 1);
 });
+
+const kesinDagilimGirdisi = () => {
+    const izinliKonuIds = [
+        { konuId: "dfa", baslik: "DFA", konuTuru: "alt" },
+        { konuId: "nfa", baslik: "NFA", konuTuru: "alt" },
+    ];
+    const kaynaklar = [
+        { anahtar: "K1", materyalId: "m1", dosyaAdi: "DFA.txt", parcaIndex: 0, konuIds: ["dfa"], icerik: "DFA deterministik sonlu otomattır." },
+        { anahtar: "K3", materyalId: "m3", dosyaAdi: "NFA.txt", parcaIndex: 0, konuIds: ["nfa"], icerik: "NFA deterministik olmayan sonlu otomattır." },
+    ];
+    const kesinKonuDagilimi = [
+        { konuId: "dfa", zorluk: "orta", adet: 1 },
+        { konuId: "nfa", zorluk: "orta", adet: 1 },
+    ];
+    const sorular = [
+        {
+            metin: "DFA geçiş fonksiyonu nasıldır?",
+            aciklama: "DFA her durum ve sembol için tek geçiş tanımlar.",
+            secenekler: ["Tek geçiş", "Çoklu geçiş", "Boş geçiş", "Rastgele"].map((m, i) => ({ anahtar: "ABCD"[i], metin: m })),
+            dogruCevap: "A", zorluk: "orta", konuId: "dfa", kaynakReferanslari: ["K1"],
+        },
+        {
+            metin: "NFA ile epsilon geçişi yapılabilir mi?",
+            aciklama: "NFA epsilon geçişlerine izin verir.",
+            secenekler: ["Evet", "Hayır", "Yalnızca kökte", "Hiçbir zaman"].map((m, i) => ({ anahtar: "ABCD"[i], metin: m })),
+            dogruCevap: "A", zorluk: "orta", konuId: "nfa", kaynakReferanslari: ["K3"],
+        },
+    ];
+    return {
+        sorular,
+        girdi: {
+            soruSayisi: 2,
+            kaynaklar,
+            izinliKonuIds,
+            kesinKonuDagilimi,
+            konuEslesmeleriZorunlu: true,
+        },
+    };
+};
+
+test("kesin dağılımlı testte en az bir doğrudan konu kaynağı ile destekleyici kaynaklar ve normalizasyon kabul edilir", () => {
+    for (const [referanslar, beklenen] of [
+        [["K1", "K3"], ["K1", "K3"]],
+        [[" k1 "], ["K1"]],
+        [["k1", " K1 ", "K1"], ["K1"]],
+        [[" k1 ", " k3 "], ["K1", "K3"]],
+    ]) {
+        const { girdi, sorular } = kesinDagilimGirdisi();
+        const sonuc = testSorulariniDogrula({
+            sorular: [{ ...sorular[0], kaynakReferanslari: referanslar }, sorular[1]],
+        }, girdi);
+        assert.equal(sonuc[0].konuId, "dfa");
+        assert.deepEqual(sonuc[0].kaynakReferanslari, beklenen);
+    }
+});
+
+test("kesin dağılımlı testte eşleşmeyen, boş veya geçersiz kaynak referansları sessizce atılmaz ve KONU_KAYNAGI ile reddedilir", () => {
+    for (const referanslar of [["K3"], ["K1", "K99"], [], ["K1", "   "], ["K1", 123], ["   "]]) {
+        const { girdi, sorular } = kesinDagilimGirdisi();
+        assert.throws(
+            () => testSorulariniDogrula({
+                sorular: [{ ...sorular[0], kaynakReferanslari: referanslar }, sorular[1]],
+            }, girdi),
+            (hata) => hata.kod === "TEST_HEDEFI_KARSILANAMADI" && hata.tanilama?.dogrulamaAltKodu === "KONU_KAYNAGI"
+        );
+    }
+});
+
+test("konu eşleşmesinin zorunlu olmadığı kesin dağılımlı ve normal test sözleşmeleri korunur", () => {
+    const { girdi, sorular } = kesinDagilimGirdisi();
+    const eskiHaritaSonucu = testSorulariniDogrula({
+        sorular: [{ ...sorular[0], kaynakReferanslari: [" k3 "] }, sorular[1]],
+    }, { ...girdi, konuEslesmeleriZorunlu: false });
+    assert.deepEqual(eskiHaritaSonucu[0].kaynakReferanslari, ["K3"]);
+
+    const normal = ornekPaket([1]);
+    const [normalSoru] = testSorulariniDogrula({
+        sorular: [{ ...normal.sorular[0], konuId: "uydurma", kaynakReferanslari: [" k1 ", "K1", "K999"] }],
+    }, normal.girdi);
+    assert.equal(normalSoru.konuId, "");
+    assert.deepEqual(normalSoru.kaynakReferanslari, ["K1"]);
+});
+
+test("Gemini test promptu tek konuId ve destekleyici kaynak kuralını içerir; pakette gönderilmeyen kaynak reddedilir", async () => {
+    const oncekiButce = process.env.TEST_TEK_ISTEK_KAYNAK_KARAKTER_BUTCESI;
+    process.env.TEST_TEK_ISTEK_KAYNAK_KARAKTER_BUTCESI = "30000";
+    try {
+        const { girdi, sorular } = kesinDagilimGirdisi();
+        girdi.kaynaklar = [
+            { ...girdi.kaynaklar[0], icerik: "D".repeat(12_000) },
+            { ...girdi.kaynaklar[1], icerik: "N".repeat(12_000) },
+            { anahtar: "K2", materyalId: "m2", dosyaAdi: "DFA-ek.txt", parcaIndex: 0, konuIds: ["dfa"], icerik: "E".repeat(10_000) },
+        ];
+        girdi.konuDagilimi = [
+            { konuId: "dfa", baslik: "DFA", adet: 1 },
+            { konuId: "nfa", baslik: "NFA", adet: 1 },
+        ];
+        girdi.zorlukDagilimi = { orta: 2 };
+        girdi.modelAdi = "mock-model";
+
+        const kabulMock = geminiTaklidi([{
+            sorular: [{ ...sorular[0], kaynakReferanslari: [" k1 ", "K3", "K1"] }, sorular[1]],
+        }]);
+        const kabulSonucu = await geminiIleTestSorulariUret(girdi, kabulMock.bagimliliklar);
+        assert.deepEqual(kabulSonucu.sorular[0].kaynakReferanslari, ["K1", "K3"]);
+        assert.match(kabulMock.istekler[0].config.systemInstruction, /tek bir konuId/);
+        assert.match(kabulMock.istekler[0].config.systemInstruction, /öğrenme kazanımına/);
+        assert.match(kabulMock.istekler[0].contents, /destekleyici olabilir/);
+        assert.doesNotMatch(kabulMock.istekler[0].contents, /\[KAYNAK K2\]/);
+
+        const redMock = geminiTaklidi([{
+            sorular: [{ ...sorular[0], kaynakReferanslari: ["K1", "K2"] }, sorular[1]],
+        }]);
+        await assert.rejects(
+            geminiIleTestSorulariUret(girdi, redMock.bagimliliklar),
+            (hata) => hata.kod === "TEST_HEDEFI_KARSILANAMADI" && hata.tanilama?.dogrulamaAltKodu === "KONU_KAYNAGI"
+        );
+    } finally {
+        if (oncekiButce === undefined) delete process.env.TEST_TEK_ISTEK_KAYNAK_KARAKTER_BUTCESI;
+        else process.env.TEST_TEK_ISTEK_KAYNAK_KARAKTER_BUTCESI = oncekiButce;
+    }
+});
