@@ -49,7 +49,10 @@ function DersKonular() {
         api.get(`/dersler/${encodeURIComponent(dersId)}/konu-hakimiyeti`, { withCredentials: true, signal: c.signal })
             .then(({ data }) => {
                 if (!c.signal.aborted) {
-                    setHakimiyetVerisi({ dersId, altKonular: new Map(data.altKonular.map(konu => [konu.konuId, konu])) });
+                    setHakimiyetVerisi({ dersId,
+                        altKonular: new Map(data.altKonular.map(konu => [konu.konuId, konu])),
+                        anaKonular: new Map((data.anaKonular ?? []).map(konu => [konu.konuId, konu])),
+                    });
                 }
             })
             .catch(() => {
@@ -61,6 +64,7 @@ function DersKonular() {
     return <DersKonuHaritasi key={dersId} ders={ders} isDark={isDark} harita={yukleniyor ? null : veri.harita}
         kartSayilari={kartVerisi.dersId === dersId ? kartVerisi.sayilar : null}
         konuHakimiyeti={hakimiyetVerisi?.dersId === dersId ? hakimiyetVerisi.altKonular : null}
+        anaKonuHakimiyeti={hakimiyetVerisi?.dersId === dersId ? hakimiyetVerisi.anaKonular : null}
         materyaller={yukleniyor ? [] : veri.materyaller} haritaHatasi={veri.haritaHatasi} materyalHatasi={veri.materyalHatasi} yukleniyor={yukleniyor} />;
 }
 

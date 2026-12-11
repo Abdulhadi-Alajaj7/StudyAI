@@ -2,7 +2,7 @@ import { BookOpenIcon, Square3Stack3DIcon, DocumentTextIcon, FolderOpenIcon } fr
 import { materyalSunumu } from "../utils/konuHaritasiSunumu.mjs";
 import KonuHaritasiListesi from "./KonuHaritasiListesi.jsx";
 
-export default function DersKonuHaritasi({ ders, harita, materyaller, isDark, yukleniyor, haritaHatasi, materyalHatasi, kartSayilari = null, konuHakimiyeti = null }) {
+export default function DersKonuHaritasi({ ders, harita, materyaller, isDark, yukleniyor, haritaHatasi, materyalHatasi, kartSayilari = null, konuHakimiyeti = null, anaKonuHakimiyeti = null }) {
     const anaKonular = harita?.anaKonular || [];
     const altKonuSayisi = anaKonular.reduce((toplam, ana) => toplam + (ana.altKonular?.length || 0), 0);
     const aciklama = harita?.durum === "olusturuluyor" ? "Konu haritası hazırlanıyor. Hazır olduğunda burada görüntülenecek."
@@ -13,7 +13,8 @@ export default function DersKonuHaritasi({ ders, harita, materyaller, isDark, yu
             {!yukleniyor && !haritaHatasi && <dl className="konu-sayilari" aria-label="Konu sayıları">
                 <div><dt>Ana Konu</dt><dd>{anaKonular.length}</dd></div>
                 <div><dt>Alt Konu</dt><dd>{altKonuSayisi}</dd></div>
-            </dl>}</header>
+            </dl>}
+        </header>
         <div className="konu-sayfa-yerlesim">
             <div className="konu-harita-karti">
                 <div className="konu-harita-doku" aria-hidden="true" />
@@ -21,7 +22,8 @@ export default function DersKonuHaritasi({ ders, harita, materyaller, isDark, yu
                 {yukleniyor ? <p role="status" className="konu-bos-durum">Konu haritası yükleniyor...</p>
                     : haritaHatasi ? <p role="alert" className="konu-bos-durum konu-hata">{haritaHatasi}</p>
                         : !anaKonular.length ? <p role={harita?.durum === "hata" ? "alert" : "status"} className="konu-bos-durum">{aciklama}</p>
-                            : <KonuHaritasiListesi anaKonular={anaKonular} kartSayilari={kartSayilari} konuHakimiyeti={konuHakimiyeti} />}
+                            : <KonuHaritasiListesi anaKonular={anaKonular} kartSayilari={kartSayilari} konuHakimiyeti={konuHakimiyeti}
+                                anaKonuHakimiyeti={anaKonuHakimiyeti} />}
             </div>
             <aside className="konu-materyal-paneli" aria-labelledby="konu-materyal-baslik">
                 <header><DocumentTextIcon aria-hidden="true" /><div><h3 id="konu-materyal-baslik">Ders Materyalleri</h3><p>Bu derse eklediğin dosyalar.</p></div></header>
