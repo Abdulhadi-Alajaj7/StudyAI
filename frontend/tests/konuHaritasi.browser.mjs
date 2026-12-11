@@ -24,7 +24,12 @@ const altKonular = [
     { konuId: "asimptotik", durum: "zayif", yuzde: 40, soruSayisi: 10 },
     { konuId: "karmasiklik", durum: "gelistirilmeli", yuzde: 50, soruSayisi: 10 },
     { konuId: "dugum", durum: "iyi", yuzde: 80, soruSayisi: 5 },
-    { konuId: "dolasim", durum: "yeterli_veri_yok", yuzde: null, soruSayisi: 4 }
+    { konuId: "dolasim", durum: "yeterli_veri_yok", yuzde: null, soruSayisi: 4, gosterimYuzdesi: 75, gosterimDurumu: "gelistirilmeli", onDegerlendirme: true }
+];
+const anaKonuAnalizi = [
+    { konuId: "buyume", gosterimYuzdesi: 45, gosterimDurumu: "zayif", degerlendirilen: 2, toplam: 2 },
+    { konuId: "graf", gosterimYuzdesi: 77.5, gosterimDurumu: "gelistirilmeli", onDegerlendirme: true, degerlendirilen: 2, toplam: 2 },
+    { konuId: "ozet", gosterimYuzdesi: null, gosterimDurumu: "yeterli_veri_yok", degerlendirilen: 0, toplam: 0 }
 ];
 const materyaller = ["pdf", "doc", "docx", "ppt", "pptx", "txt"].map((uzanti, i) => ({
     _id: String(i), orijinalDosyaAdi: `Algoritma notları ${i + 1}.${uzanti}`, dosyaAdi: `sunucu-${i}.${uzanti}`,
@@ -81,7 +86,7 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
                     else data = { harita, guncelMi: true };
                 } else if (u.pathname === `/dersler/${dersId}/konu-hakimiyeti` || u.pathname === `/dersler/${digerId}/konu-hakimiyeti`) {
                     if (senaryo === "hakimiyet-hatasi") { status = 503; data = { hata: "Analiz yüklenemedi." }; }
-                    else data = { altKonular: u.pathname.includes(digerId) ? [] : altKonular };
+                    else data = { altKonular: u.pathname.includes(digerId) ? [] : altKonular, anaKonular: u.pathname.includes(digerId) ? [] : anaKonuAnalizi };
                 } else if (u.pathname === `/dersler/${dersId}/calisma-kartlari` || u.pathname === `/dersler/${digerId}/calisma-kartlari`) {
                     data = { kartlar: [{ konuId: "asimptotik" }, { konuId: "asimptotik" }] };
                 } else if (u.pathname === `/materyaller/ders/${dersId}` || u.pathname === `/materyaller/ders/${digerId}`) {
@@ -113,21 +118,23 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await sayilariDogrula(3, 4);
     await bekle("document.querySelectorAll('.konu-alt .konu-hakimiyet').length===4");
     await bekle("document.querySelector('[aria-label=\"2 çalışma kartı\"]')");
-    assert.deepEqual(await evaluate("[...document.querySelectorAll('.konu-hakimiyet-satir')].map(e=>[e.children[0].firstElementChild.style.width,e.children[1].textContent,e.children[2].textContent])"), [
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.konu-alt .konu-hakimiyet-satir')].map(e=>[e.children[0].firstElementChild.style.width,e.children[1].textContent,e.children[2].textContent])"), [
         ["40%", "%40", "Zayıf"],
         ["50%", "%50", "Geliştirilmeli"],
-        ["80%", "%80", "İyi"]
+        ["80%", "%80", "İyi"],
+        ["75%", "%75", "Geliştirilmeli"]
     ]);
     assert.deepEqual(await evaluate("[...document.querySelectorAll('.konu-soru-sayisi')].map(e=>e.textContent)"), ["10 soru", "10 soru", "5 soru", "4 soru"]);
     assert.ok(await evaluate("[...document.querySelectorAll('.konu-alt-sayilari')].every(e=>{const [kart,soru]=e.children;return kart.offsetLeft===soru.offsetLeft && kart.offsetTop<soru.offsetTop})"));
-    assert.equal(await evaluate("document.querySelector('[data-durum=yeterli_veri_yok] .konu-hakimiyet-seviye').textContent"), "Yeterli Veri Yok");
-    assert.equal(await evaluate("document.querySelector('.konu-hakimiyet-bilgi').textContent.trim()"), "Hâkimiyet seviyeni belirlemek için en az 5 soru çözmelisin.");
+    assert.equal(await evaluate("document.querySelector('[data-durum=yeterli_veri_yok] .konu-hakimiyet-seviye').textContent"), "Henüz Veri Yok");
+    assert.equal(await evaluate("document.querySelector('.konu-hakimiyet-bilgi').textContent.trim()"), "Hâkimiyet seviyeni daha iyi belirlemek için en az 5 soru çözmelisin.");
     assert.equal(await evaluate("getComputedStyle(document.querySelector('.konu-hakimiyet-bilgi')).color"), "rgb(251, 191, 36)");
     const hakimiyetRenkleri = () => evaluate("[...document.querySelectorAll('.konu-hakimiyet-satir > span,.konu-hakimiyet-cubuk > span,.konu-hakimiyet-seviye,.konu-hakimiyet-bilgi')].map(e=>{const s=getComputedStyle(e);return [s.color,s.backgroundColor,s.borderColor]})");
+    assert.equal(await evaluate("document.querySelectorAll('.konu-alt .konu-hakimiyet-seviye')[4].textContent"), "Ön Değerlendirme");
     const koyuHakimiyetRenkleri = await hakimiyetRenkleri();
     const cubukOrani = () => evaluate("(()=>{const e=document.querySelector('.konu-hakimiyet-cubuk'),genislik=e.getBoundingClientRect().width;e.style.flex='1 0 36px';e.style.minWidth='0';const eski=e.getBoundingClientRect().width;e.removeAttribute('style');return genislik/eski})()");
     assert.ok(Math.abs(await cubukOrani() - .8) < .01);
-    assert.equal(await evaluate("document.querySelectorAll('.konu-ana .konu-hakimiyet').length"), 0);
+    assert.equal(await evaluate("document.querySelectorAll('.konu-ana .konu-hakimiyet').length"), 3);
     const konuStili = await evaluate("(()=>{const e=document.querySelector('.konu-ana');return {zemin:getComputedStyle(e).backgroundColor,kenar:getComputedStyle(e).borderColor,baslik:getComputedStyle(document.querySelector('.konu-ana-baslik')).fontSize}})()");
     assert.equal(await evaluate("document.querySelector('.konu-ders-koku h3').textContent"), ders.dersAdi);
     assert.deepEqual(await evaluate("[...document.querySelectorAll('.konu-dosya-adi')].map(e=>e.textContent)"), materyaller.map(m => m.orijinalDosyaAdi));
@@ -163,7 +170,7 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await writeFile(mobil, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: 390, height: Math.ceil(cssContentSize.height), scale: 1 } })).data, "base64"));
     await ac(sayfa, "light"); await hazir(); await tasmiyor();
     assert.equal(await evaluate("document.querySelector('.ders-konu-sayfasi').dataset.tema"), "acik");
-    await bekle("document.querySelectorAll('.konu-hakimiyet').length===4");
+    await bekle("document.querySelectorAll('.konu-hakimiyet').length===7");
     assert.deepEqual(await hakimiyetRenkleri(), koyuHakimiyetRenkleri);
     assert.ok(Math.abs(await cubukOrani() - .8) < .01);
     assert.ok(await evaluate("[...document.querySelectorAll('.konu-alt,.konu-hakimiyet')].every(e=>e.scrollWidth<=e.clientWidth+1)"));
