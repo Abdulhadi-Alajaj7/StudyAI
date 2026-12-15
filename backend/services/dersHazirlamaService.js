@@ -7,6 +7,7 @@ import { materyalEmbeddingleriniOlustur, materyalEmbeddingHazirliginiKontrolEt }
 import { konuHaritasiUretVeKaydet, konuHaritasiGuncellikKontrolu } from "./konuHaritasiService.js";
 import { konuHaritasiKilitAlmaKosulu } from "./konuHaritasiKilitService.js";
 import { dersOnayiniTamamla } from "./dersOnayService.js";
+import { deneyKartlariniKaydet } from "./dersKartService.js";
 import { sureOlc } from "../utils/islemSuresi.js";
 
 const LEASE_MS = 5 * 60 * 1000;
@@ -123,10 +124,11 @@ const haritayiHazirla = async (ders, kullaniciId, token) => {
     }
     if (!harita) throw sorun("Konu haritası işlemi devam ediyor.");
     // Full algoritma: 80.000 karaktere kadar bir çağrı; büyük girdide grup + birleştirme.
-    const sonuc = await konuHaritasiUretVeKaydet(ders, kullaniciId, token);
+    const sonuc = await konuHaritasiUretVeKaydet(ders, kullaniciId, token, undefined, undefined, { kartlarlaBirlikte: true });
     if (!sonuc || !await konuHaritasiGuncellikKontrolu(sonuc, dersId, kullaniciId)) {
         throw sorun("Konu haritası kaynakları doğrulanamadı.");
     }
+    return sonuc;
 };
 
 export const dersiHazirla = async (ders, kullaniciId, token, dogrulanmisPlan = null) => sureOlc("toplam_hazirlama", async () => {
@@ -167,9 +169,21 @@ export const dersiHazirla = async (ders, kullaniciId, token, dogrulanmisPlan = n
             }
         });
         await dogrula("harita");
-        await sureOlc("konu_haritasi", () => haritayiHazirla(ders, kullaniciId, token));
+        const harita = await sureOlc("konu_haritasi", () => haritayiHazirla(ders, kullaniciId, token));
         await dogrula();
         await sureOlc("onay_veritabani_kaydi", () => dersOnayiniTamamla(ders._id, kullaniciId, token));
+        if (harita?.deneyKartAdaylari?.length) {
+            try {
+                const kaydedildi = await sureOlc("birlesik_kart_kaydi", () => deneyKartlariniKaydet({
+                    kullaniciId, dersId: ders._id, haritaId: harita._id,
+                    sonOlusturmaTarihi: harita.sonOlusturmaTarihi, adaylar: harita.deneyKartAdaylari,
+                }));
+                console.info("[KonuHaritasiKartDeneyi]", { kaydedildi, adayKart: harita.deneyKartAdaylari.length });
+            } catch {
+                // Kart kaydı ders onayını geri almamalı; bağımsız üretim kullanılabilir.
+                console.warn("[KonuHaritasiKartDeneyi] Kart kaydı tamamlanamadı; bağımsız üretim kullanılabilir.");
+            }
+        }
     } catch (hata) {
         await hazirlamaHatasiniKaydet(ders._id, kullaniciId, token, hata);
     } finally {
