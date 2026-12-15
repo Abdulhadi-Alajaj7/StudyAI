@@ -45,7 +45,7 @@ test("Gemini sohbet yanıtını yapılandırılmış JSON ve token kullanımıyl
 test("Gemini kota aşımını agresif yeniden denemeden güvenli 429 hatasına çevirir", async () => {
     let cagrilar = 0;
     await assert.rejects(
-        geminiIleSohbetYanitiUret({ soru: "Soru" }, {
+        geminiIleSohbetYanitiUret({ soru: "Soru", modelAdi: "mock-model" }, {
             istemci: istemci(async () => {
                 cagrilar += 1;
                 throw Object.assign(new Error(JSON.stringify({
@@ -77,6 +77,9 @@ test("Gemini kota aşımını agresif yeniden denemeden güvenli 429 hatasına �
                 retryEdildiMi: false,
                 gercekDenemeSayisi: 1,
                 maksimumDenemeSayisi: 2,
+                istekMaxOutputTokens: 2000,
+                istekTimeoutMs: 45000,
+                model: "mock-model",
             });
             return true;
         }

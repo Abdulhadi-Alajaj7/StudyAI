@@ -92,7 +92,9 @@ function planApiYanitiniGetir(path, method, body) {
     if (path.startsWith(gorevTemeli) && method === "PATCH") {
         const i = gorevler.findIndex(gorev => gorev._id === path.slice(gorevTemeli.length));
         assert.ok(i >= 0);
-        adimiBitir(i, body.atla ? "atlandi" : "tamamlandi");
+        assert.ok(body.atla === true || body.onay === true);
+        const kartDegerlendirilmedi = gorevler[i].tur === "kart" && !tekrarKarti.sonDegerlendirmeTarihi;
+        adimiBitir(i, body.atla || kartDegerlendirilmedi ? "atlandi" : "tamamlandi");
         return { plan };
     }
     if (path === `${gorevTemeli}${gorevler[2]._id}/yanlislar`) return { sorular: [] };
@@ -192,7 +194,7 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
                     if (senaryo === "hakimiyet-hatasi") { status = 503; data = { hata: "Analiz yüklenemedi." }; }
                     else data = u.pathname.includes(digerId) ? { altKonular: [], anaKonular: [] } : { altKonular, anaKonular };
                 } else if (u.pathname === `/dersler/${dersId}/calisma-kartlari` || u.pathname === `/dersler/${digerId}/calisma-kartlari`) {
-                    data = { kartlar: [{ konuId: "asimptotik" }, { konuId: "asimptotik" }] };
+                    data = { kartlar: [{ konuId: "buyume" }, { konuId: "asimptotik" }, { konuId: "asimptotik" }] };
                 } else if (u.pathname === `/materyaller/ders/${dersId}` || u.pathname === `/materyaller/ders/${digerId}`) {
                     if (senaryo === "materyal-hatasi") { status = 503; data = { hata: "Materyaller yüklenemedi." }; }
                     else data = { materyaller: senaryo === "bos" || u.pathname.includes(digerId) ? [] : senaryo === "uzun" ? [{ ...materyaller[0], orijinalDosyaAdi: "UzunDosyaAdı".repeat(24) + ".pdf" }] : materyaller };
@@ -208,7 +210,7 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     const cdp = (method, params) => send(method, params, sessionId);
     await cdp("Network.enable"); await cdp("Network.setBlockedURLs", { urls: ["https://*"] });
     await cdp("Fetch.enable", { patterns: [{ urlPattern: "*" }] }); await cdp("Runtime.enable");
-    const evaluate = async expression => { const r = await cdp("Runtime.evaluate", { expression, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value; };
+    const evaluate = async expression => { const r = await cdp("Runtime.evaluate", { expression, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
     const bekle = async ifade => { for (let i = 0; i < 120; i++) { if (await evaluate(`Boolean(${ifade})`)) return; await gecik(100); } throw new Error(`Arayüz bekleme sınırı: ${ifade}`); };
     const ac = (path, theme = "dark") => cdp("Page.navigate", { url: `${origin}/${basename(alan)}/fixture.html?path=${encodeURIComponent(path)}&theme=${theme}` });
     const sayfa = `/dersler/${dersId}/konular`;
@@ -222,6 +224,7 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await sayilariDogrula(3, 4);
     await bekle("document.querySelectorAll('.konu-alt .konu-hakimiyet').length===4");
     await bekle("document.querySelector('[aria-label=\"2 çalışma kartı\"]')");
+    assert.equal(await evaluate("document.querySelector('.konu-ana-sec .konu-kart-sayisi').getAttribute('aria-label')"), "1 çalışma kartı");
     assert.deepEqual(await evaluate("[...document.querySelectorAll('.konu-alt .konu-hakimiyet-satir')].map(e=>[Math.round(parseFloat(e.children[0].firstElementChild.style.width)),e.children[1].textContent,e.children[2].textContent])"), [
         [40, "%40", "Zayıf"],
         [50, "%50", "Geliştirilmeli"],
@@ -413,10 +416,13 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     await bekle("document.querySelector('[aria-label=\"Yıldızı kaldır\"]')");
     await evaluate("document.querySelector('[aria-label=\"Cevabı görmek için kartı çevir\"]').click()");
     await bekle("document.body.innerText.includes('Cevabı ne kadar kolay hatırladınız?')");
-    assert.equal(await evaluate(`${dugme("Kart Tekrarını Tamamla")}.disabled`), true);
+    assert.equal(gorevler[1].durum, "devam_ediyor");
+    assert.equal(tekrarKarti.sonDegerlendirmeTarihi, undefined);
     await evaluate("[...document.querySelectorAll('button')].find(e=>e.textContent.startsWith('Orta')&&e.textContent.includes('gün')).click()");
     await tikla("Kart Tekrarını Tamamla");
     await bekle("document.body.innerText.includes('Bu konuya ait tekrar edilmesi gereken yanlış sorun bulunmuyor.')");
+    assert.equal(tekrarKarti.zorluk, "orta");
+    assert.equal(gorevler[1].durum, "tamamlandi");
     await tikla("Sonraki Adıma Geç");
     await bekle(dugme("Testi Oluştur"));
     assert.ok(await evaluate("document.body.innerText.includes('Bilgini Test Et') && document.body.innerText.includes('Zorluk Seviyesi')"));
@@ -451,8 +457,9 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     assert.equal(yazmaSayisi(), yazilan);
     await tasmiyor();
     await evaluate("document.querySelector('main a').click()");
-    await bekle(`location.pathname==='${planListesi}' && document.body.innerText.includes('Büyüme Analizi')`);
-    await evaluate("document.querySelector('main a').click()");
+    const planBaglantisi = `document.querySelector('section[aria-labelledby="planlar-baslik"] a[href="${planListesi}/${planId}"]')`;
+    await bekle(`location.pathname==='${planListesi}' && ${planBaglantisi}?.textContent.includes('Büyüme Analizi')`);
+    await evaluate(`${planBaglantisi}.click()`);
     await bekle(dugme("Çalışmayı Bitir"));
     assert.equal(yazmaSayisi(), yazilan);
     assert.deepEqual(hatalar, []);

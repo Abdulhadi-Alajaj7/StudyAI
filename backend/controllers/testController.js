@@ -160,6 +160,11 @@ export const testiSunumaHazirla = (testBelgesi, { inceleme = false } = {}) => {
         delete guvenliSoru.ogrenmeHedefi;
         delete guvenliSoru.kaynakReferanslari;
         delete guvenliSoru.kaynakKanitlari;
+        delete guvenliSoru.konuDogrulama;
+        delete guvenliSoru.kaliteDogrulama;
+        if (Array.isArray(guvenliSoru.kaynaklar)) {
+            guvenliSoru.kaynaklar = guvenliSoru.kaynaklar.map(({ parcaSkorlari, ...kaynak }) => kaynak);
+        }
         if (!inceleme) {
             delete guvenliSoru.dogruCevap;
             delete guvenliSoru.aciklama;

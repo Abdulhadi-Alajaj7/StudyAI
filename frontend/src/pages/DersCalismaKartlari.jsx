@@ -105,7 +105,7 @@ export function CalismaKartlariIcerigi({ isDark, dersId, planKapsami, planEyleml
         } else {
           setKartlar([]);
         }
-      } catch (e) {
+      } catch {
         // Geçici bağlantı sorunu arka plandaki üretimi durdurmaz.
         // Aynı sorgu bir sonraki aralıkta otomatik tekrarlanır.
       } finally {

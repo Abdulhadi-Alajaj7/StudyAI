@@ -7,9 +7,13 @@ import DersKonuHaritasi from "../components/DersKonuHaritasi.jsx";
 import { kullaniciHataMesaji } from "../utils/kullaniciHatasi.mjs";
 import { dersDetayYolu } from "../utils/dersDetayYollari.mjs";
 
-function DersKonular() {
-    const { isDark, ders } = useOutletContext();
+export default function DersKonular() {
     const { dersId } = useParams();
+    return <DersKonularIcerigi key={dersId} dersId={dersId} />;
+}
+
+function DersKonularIcerigi({ dersId }) {
+    const { isDark, ders } = useOutletContext();
     const { search, key } = useLocation();
     const konuHedefi = new URLSearchParams(search).get("konu");
     const [veri, setVeri] = useState({ dersId: null, harita: null, materyaller: [], haritaHatasi: "", materyalHatasi: "" });
@@ -43,7 +47,6 @@ function DersKonular() {
                 if (!c.signal.aborted) setKartVerisi({ dersId, sayilar: null });
             }
         };
-        setKartVerisi({ dersId, sayilar: null });
         void oku();
         return () => { c.abort(); clearTimeout(zamanlayici); };
     }, [dersId]);
@@ -72,5 +75,3 @@ function DersKonular() {
         anaKonuHakimiyeti={hakimiyetVerisi?.dersId === dersId ? hakimiyetVerisi.anaKonular : null}
         materyaller={yukleniyor ? [] : veri.materyaller} haritaHatasi={veri.haritaHatasi} materyalHatasi={veri.materyalHatasi} yukleniyor={yukleniyor} />;
 }
-
-export default DersKonular;

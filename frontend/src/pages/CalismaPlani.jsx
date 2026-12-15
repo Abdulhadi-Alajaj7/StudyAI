@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createElement, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import {
     ArrowLeftIcon, ArrowUturnRightIcon, BookOpenIcon, CalendarDaysIcon, CheckCircleIcon,
@@ -312,12 +312,12 @@ function PlanOzeti({ plan, isDark, aktif, mesgul, tamamla }) {
     </div>;
 }
 
-function AdimPaneli({ isDark, simge: Simge, baslik, aciklama, olumlu = false, children }) {
+function AdimPaneli({ isDark, simge, baslik, aciklama, olumlu = false, children }) {
     return <div className={`flex min-h-72 flex-col items-center justify-center gap-5 rounded-2xl border px-5 py-8 text-center sm:px-8 sm:py-10 ${panel(isDark)}`}>
         <div className={`grid size-[4.5rem] place-items-center rounded-2xl border ${olumlu
             ? "border-emerald-500/25 bg-emerald-500/15 text-emerald-500"
             : "border-violet-500/30 bg-violet-500/15 text-violet-500"}`}>
-            <Simge className="size-10" aria-hidden="true" />
+            {createElement(simge, { className: "size-10", "aria-hidden": true })}
         </div>
         <div className="space-y-2">
             <h3 className="text-xl font-bold sm:text-2xl">{baslik}</h3>
@@ -449,9 +449,9 @@ function PlanAdimi({ plan, gorev, isDark, mesgul, tamamla, atla, testBaslat, tes
         const soruSayisi = plan.altKonular?.length ? String(Math.min(plan.altKonular.length * 5, 20)) : "20";
         return <AdimPaneli isDark={isDark} simge={ClipboardDocumentListIcon} baslik="Bilgini Test Et" aciklama={plan.konuAdi}>
             <dl className="grid w-full max-w-md grid-cols-2 gap-2 sm:gap-4">
-                {[[DocumentTextIcon, "Soru", soruSayisi], [ChartBarIcon, "Zorluk Seviyesi", "Adaptif"]].map(([Simge, etiket, deger]) =>
+                {[[DocumentTextIcon, "Soru", soruSayisi], [ChartBarIcon, "Zorluk Seviyesi", "Adaptif"]].map(([simge, etiket, deger]) =>
                     <div key={etiket} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 rounded-xl border border-slate-500/25 bg-violet-500/5 p-2.5 text-left sm:p-4">
-                        <Simge className="row-span-2 size-5 text-violet-500 sm:size-6" aria-hidden="true" />
+                        {createElement(simge, { className: "row-span-2 size-5 text-violet-500 sm:size-6", "aria-hidden": true })}
                         <dt className={`col-start-2 row-start-2 text-xs ${ikincil(isDark)}`}>{etiket}</dt>
                         <dd className="col-start-2 row-start-1 font-bold sm:text-lg">{deger}</dd>
                     </div>)}

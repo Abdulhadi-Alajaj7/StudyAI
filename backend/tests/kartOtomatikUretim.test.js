@@ -1,234 +1,181 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import mongoose from "mongoose";
 import {
     kartOtomatikUretiminiBaslat, kartOtomatikUretiminiCalistir,
     kartOtomatikUretimleriniTara,
 } from "../services/kartOtomatikUretimService.js";
 import { calismaKartlariDurumunuGetir } from "../services/calismaKartiService.js";
+import { geminiIleDersKartlariUret } from "../services/geminiService.js";
+import { kartUretimOrtami } from "./helpers/kartUretimOrtami.js";
 
-const kur = () => {
-    const kullaniciId = new mongoose.Types.ObjectId();
-    const dersId = new mongoose.Types.ObjectId();
-    const ders = {
-        _id: dersId, kullaniciId, materyallerOnaylandi: true,
-        kartDersSurumImzasi: "surum1",
-        kartDersTamamlandi: false, kartDersOtomatikAktif: false,
-        kartDersIslenenGrupImzalari: [],
-        kartDersToplamGrupSayisi: 3,
-        kartDersDenemeSayisi: 0, kartDersSonrakiDeneme: null,
-        kartDersOtomatikHataKodu: "",
+const kart = { soru: "Veri nedir?", cevap: "İşlenebilir bilgidir.", konuId: "sub-1" };
+const geminiYaniti = kartlar => ({ text: JSON.stringify({ kartlar }) });
+const httpHatasi = status => Object.assign(new Error("Sentetik sağlayıcı hatası"), { status });
+
+const kur = (generateContent, secenekler = {}) => {
+    const sdkCagrilari = [];
+    const istekYonetimi = { yerAyir: () => () => {} };
+    const x = kartUretimOrtami({
+        ...secenekler,
+        uret: generateContent && (girdi => geminiIleDersKartlariUret(girdi, {
+            istemci: { models: { generateContent(istek) {
+                sdkCagrilari.push(girdi.grup.sira);
+                return generateContent(istek, girdi.grup);
+            } } },
+            istekYonetimi, yedekModel: "", bekle: async () => {}, logger: { info() {} },
+        })),
+    });
+    const d = { ...x.deps, uret: undefined, uretBagimliliklari: x.deps, devreDisiBirak: true };
+    return {
+        ...x, d, istekYonetimi, sdkCagrilari,
+        baslat: () => kartOtomatikUretiminiBaslat(x.args, d),
+        calistir: () => kartOtomatikUretiminiCalistir(x.args, d),
+        durum: () => calismaKartlariDurumunuGetir(x.args, x.deps),
     };
-    let guncelleme = 0, kartOkuma = 0;
-    const DersModel = {
-        findOne(q) {
-            if (q.kartDersOtomatikAktif === true && !ders.kartDersOtomatikAktif)
-                return { lean: async () => null };
-            return { lean: async () => ders };
-        },
-        async updateOne(q, update) {
-            if (q.kartDersOtomatikAktif === true && !ders.kartDersOtomatikAktif)
-                return { matchedCount: 0 };
-            Object.assign(ders, update.$set || {});
-            guncelleme++;
-            return { matchedCount: 1 };
-        },
-    };
-    const KartModel = {
-        find() {
-            kartOkuma++;
-            return { sort() { return this; }, lean: async () => [
-                { soru: "İlk kart", cevap: "İlk cevap", kaynaklar: [{ dosyaAdi: "hafta1.pdf" }] },
-                { soru: "İkinci kart", cevap: "İkinci cevap", kaynaklar: [{ dosyaAdi: "hafta2.pdf" }] },
-            ] };
-        },
-    };
-    const args = { kullaniciId, dersId };
-    return { args, ders, DersModel, KartModel,
-        getUpdates: () => guncelleme, getKartOkuma: () => kartOkuma };
 };
 
 test("Tek tık kalıcı işi başlatır; tekrar tıklama aynı işi sıfırlamaz", async () => {
     const x = kur();
-    const ilk = await kartOtomatikUretiminiBaslat(x.args, {
-        DersModel: x.DersModel, devreDisiBirak: true,
-    });
-    assert.equal(ilk.uretimSuruyor, true);
+    assert.equal((await x.baslat()).uretimSuruyor, true);
     assert.equal(x.ders.kartDersOtomatikAktif, true);
     assert.equal(x.getUpdates(), 1);
-    const ikinci = await kartOtomatikUretiminiBaslat(x.args, {
-        DersModel: x.DersModel, devreDisiBirak: true,
-    });
-    assert.equal(ikinci.uretimSuruyor, true);
+    assert.equal((await x.baslat()).uretimSuruyor, true);
     assert.equal(x.getUpdates(), 1);
 });
 
-test("429 sonrası kullanıcı yeniden tıklamadan backend kaldığı yerden tamamlar", async () => {
-    const x = kur();
-    await kartOtomatikUretiminiBaslat(x.args, {
-        DersModel: x.DersModel, devreDisiBirak: true,
+test("Sağlayıcı 429 hatasında iş durur ve manuel tekrar tamamlayabilir", async () => {
+    let hata = true;
+    const x = kur(() => {
+        if (hata) throw httpHatasi(429);
+        return geminiYaniti([kart]);
     });
-    let deneme = 0;
-    const uret = async () => {
-        deneme++;
-        if (deneme === 1) {
-            x.ders.kartDersIslenenGrupImzalari = ["1"];
-            return { tamamlandi: false, kotaEngeli: true, islenenGrupSayisi: 1,
-                toplamGrupSayisi: 3 };
-        }
-        x.ders.kartDersTamamlandi = true;
-        return { tamamlandi: true, kartlar: [{ soru: "Kart" }], islenenGrupSayisi: 3 };
-    };
-    const d = { DersModel: x.DersModel, uret };
-    await kartOtomatikUretiminiCalistir(x.args, d);
-    assert.equal(x.ders.kartDersOtomatikAktif, true);
-    assert.ok(x.ders.kartDersSonrakiDeneme instanceof Date);
-    assert.equal(x.ders.kartDersDenemeSayisi, 1);
-    const eksik = await calismaKartlariDurumunuGetir(x.args, {
-        DersModel: x.DersModel, KartModel: x.KartModel,
-    });
-    assert.deepEqual(eksik.kartlar, []);
-    assert.equal(eksik.uretimSuruyor, true);
-    assert.equal(x.getKartOkuma(), 0);
-    // Zamanlayıcı vakti geldiğinde tekrar çalışır; yeni POST gerekmez.
-    x.ders.kartDersSonrakiDeneme = new Date(Date.now() - 1000);
-    await kartOtomatikUretiminiCalistir(x.args, d);
-    assert.equal(deneme, 2);
+    await x.baslat();
+    await x.calistir();
     assert.equal(x.ders.kartDersOtomatikAktif, false);
-    assert.equal(x.ders.kartDersTamamlandi, true);
-    const tam = await calismaKartlariDurumunuGetir(x.args, {
-        DersModel: x.DersModel, KartModel: x.KartModel,
-    });
-    assert.equal(tam.uretimSuruyor, false);
-    assert.equal(tam.kartlar.length, 2);
-    assert.equal(x.getKartOkuma(), 1);
-});
-
-test("503 ve 429 ilerleme yoksa sınırlı otomatik yeniden denenir", async () => {
-    const x = kur();
-    await kartOtomatikUretiminiBaslat(x.args, {
-        DersModel: x.DersModel, devreDisiBirak: true,
-    });
-    let gercekDeneme = 0;
-    for (let deneme = 0; deneme < 6; deneme++) {
-        if (x.ders.kartDersOtomatikAktif) x.ders.kartDersSonrakiDeneme = new Date(Date.now() - 1000);
-        await kartOtomatikUretiminiCalistir(x.args, {
-            DersModel: x.DersModel,
-            uret: async () => { gercekDeneme++; return { tamamlandi: false, kotaEngeli: true,
-                islenenGrupSayisi: 0, toplamGrupSayisi: 3 }; },
-        });
-    }
-    assert.equal(x.ders.kartDersOtomatikAktif, false);
-    assert.equal(x.ders.kartDersOtomatikHataKodu, "KART_URETIM_DOGRULANAMADI");
     assert.equal(x.ders.kartDersSonrakiDeneme, null);
-    assert.equal(gercekDeneme, 4);
+    assert.equal((await x.durum()).uretimHatasi, "GEMINI_429");
+    assert.deepEqual((await x.durum()).kartlar, []);
+    await x.calistir();
+    assert.deepEqual(x.sdkCagrilari, [1]);
+    hata = false;
+    await x.baslat();
+    await x.calistir();
+    assert.deepEqual(x.sdkCagrilari, [1, 1]);
+    const durum = await x.durum();
+    assert.equal(durum.tamamlandi, true);
+    assert.equal(durum.kartlar.length, 1);
 });
 
-test("Konu veya kart kaynakları sürekli geçersizse sonsuz çağrı yapmadan durum gösterir", async () => {
-    const x = kur();
-    await kartOtomatikUretiminiBaslat(x.args, {
-        DersModel: x.DersModel, devreDisiBirak: true,
-    });
-    let deneme = 0;
-    for (let i = 0; i < 4; i++) {
-        x.ders.kartDersSonrakiDeneme = new Date(Date.now() - 1);
-        await kartOtomatikUretiminiCalistir(x.args, {
-            DersModel: x.DersModel,
-            uret: async () => {
-                deneme++;
-                return { tamamlandi: false, kotaEngeli: false,
-                    islenenGrupSayisi: 0, toplamGrupSayisi: 3 };
-            },
-        });
-    }
-    assert.equal(deneme, 4);
+test("503 çağrı bütçesi tükenince dış zamanlayıcı yeni deneme başlatmaz", async () => {
+    const x = kur(() => { throw httpHatasi(503); });
+    await x.baslat();
+    await x.calistir();
+    await x.calistir();
+    assert.deepEqual(x.sdkCagrilari, [1, 1, 1]);
     assert.equal(x.ders.kartDersOtomatikAktif, false);
-    assert.equal(x.ders.kartDersOtomatikHataKodu, "KART_URETIM_DOGRULANAMADI");
-    const durum = await calismaKartlariDurumunuGetir(x.args, {
-        DersModel: x.DersModel, KartModel: x.KartModel,
-    });
+    assert.equal(x.ders.kartDersSonrakiDeneme, null);
+    assert.equal((await x.durum()).uretimHatasi, "GEMINI_503");
+});
+
+test("Geçersiz konuya ait kartlar kayda alınmaz ve hata kullanıcıya gösterilir", async () => {
+    const x = kur(() => geminiYaniti([{ ...kart, konuId: "gecersiz" }]));
+    await x.baslat();
+    await x.calistir();
+    await x.calistir();
+    const durum = await x.durum();
+    assert.deepEqual(x.sdkCagrilari, [1]);
     assert.deepEqual(durum.kartlar, []);
-    assert.ok(durum.uretimHatasi);
+    assert.equal(durum.uretimHatasi, "KART_KAYNAK_GECERSIZ");
+    assert.equal(x.getYazmaSayisi(), 0);
 });
 
-test("Üretimde gerçek ilerleme varsa geçici hatalar kalıcı sayılmaz", async () => {
-    const x = kur();
-    await kartOtomatikUretiminiBaslat(x.args, {
-        DersModel: x.DersModel, devreDisiBirak: true,
-    });
-    x.ders.kartDersDenemeSayisi = 3;
-    await kartOtomatikUretiminiCalistir(x.args, {
-        DersModel: x.DersModel,
-        uret: async () => ({
-            tamamlandi: false, kotaEngeli: false, islenenGrupSayisi: 1,
-            toplamGrupSayisi: 3,
-        }),
-    });
-    assert.equal(x.ders.kartDersOtomatikAktif, true);
-    assert.equal(x.ders.kartDersDenemeSayisi, 1);
+test("Kısmi ilerleme korunur, yeni iş yalnız eksik grubu yeniden gönderir", async () => {
+    let hata = true;
+    const x = kur((_istek, grup) => {
+        if (grup.sira === 2 && hata) throw httpHatasi(503);
+        return geminiYaniti([{ ...kart, konuId: grup.kaynaklar[0].konuIds[0] }]);
+    }, { buyuk: true });
+    await x.baslat();
+    await x.calistir();
+    const kismi = await x.durum();
+    assert.equal(kismi.islenenGrupSayisi, 1);
+    assert.equal(kismi.tamamlandi, false);
+    assert.deepEqual(kismi.kartlar, []);
+    assert.deepEqual(x.sdkCagrilari, [1, 2, 2, 2]);
+    hata = false;
+    await x.baslat();
+    await x.calistir();
+    assert.deepEqual(x.sdkCagrilari, [1, 2, 2, 2, 2]);
+    assert.equal((await x.durum()).kartlar.length, 2);
 });
 
-
-test("Sunucu yeniden açıldığında MongoDB'deki bekleyen işi otomatik kurtarır", async () => {
-    const x = kur();
-    x.ders.kartDersOtomatikAktif = true;
-    x.ders.kartDersSonrakiDeneme = new Date(Date.now() - 30_000);
-    const DersModel = {
-        ...x.DersModel,
-        find() {
-            return {
-                select() { return this; },
-                limit() { return this; },
-                lean: async () => [{ _id: x.args.dersId, kullaniciId: x.args.kullaniciId }],
-            };
-        },
-    };
-    let cagrilar = 0;
-    await kartOtomatikUretimleriniTara({
-        DersModel,
-        uret: async () => {
-            cagrilar++;
-            x.ders.kartDersTamamlandi = true;
-            return { tamamlandi: true, kartlar: [{ soru: "Kurtarılmış ders" }] };
-        },
-    });
-    // Tetikleyici görevi arka plana bırakır. Birkaç microtask sonra
-    // üretimden gelen tamamlandı durumu veritabanına yazılmış olmalı.
+test("Sunucu açılışında kuyruktaki iş taranır ve tamamlanır", async () => {
+    const x = kur(() => geminiYaniti([kart]));
+    await x.baslat();
+    await kartOtomatikUretimleriniTara(x.d);
     for (let i = 0; i < 10 && x.ders.kartDersOtomatikAktif; i++) {
-        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise(resolve => setImmediate(resolve));
     }
-    assert.equal(cagrilar, 1);
+    assert.deepEqual(x.sdkCagrilari, [1]);
     assert.equal(x.ders.kartDersOtomatikAktif, false);
     assert.equal(x.ders.kartDersTamamlandi, true);
 });
 
 test("Konu bağlantılı kartlar bütün gruplar bitmeden listelenmez", async () => {
-    const x = kur();
+    const x = kur(undefined, { kayitli: [kart] });
     x.ders.kartDersSurumImzasi = "konu-v2:surum";
     x.ders.kartDersIslenenGrupImzalari = ["1"];
     x.ders.kartDersOtomatikAktif = true;
-    const deps = {DersModel: x.DersModel, KartModel: x.KartModel};
-    const kismi = await calismaKartlariDurumunuGetir(x.args, deps);
+    const kismi = await x.durum();
     assert.deepEqual(kismi.kartlar, []);
     assert.equal(kismi.islenenGrupSayisi, 1);
     assert.equal(x.getKartOkuma(), 0);
     x.ders.kartDersOtomatikAktif = false;
     x.ders.kartDersOtomatikHataKodu = "KART_URETIM_DOGRULANAMADI";
-    assert.deepEqual((await calismaKartlariDurumunuGetir(x.args, deps)).kartlar, []);
+    assert.deepEqual((await x.durum()).kartlar, []);
     x.ders.kartDersOtomatikHataKodu = "";
     x.ders.kartDersTamamlandi = true;
     x.ders.kartDersIslenenGrupImzalari = ["1", "2", "3"];
-    const tam = await calismaKartlariDurumunuGetir(x.args, deps);
+    const tam = await x.durum();
     assert.equal(tam.dersKartTamamlandi, true);
-    assert.equal(tam.kartlar.length, 2);
+    assert.equal(tam.kartlar.length, 1);
     assert.equal(x.getKartOkuma(), 1);
 });
 
-test("503 durumunda ckart zamanlayıcısı ilk hatayı kalıcı saymaz",async()=>{
-    const x=kur();
-    await kartOtomatikUretiminiBaslat(x.args,{DersModel:x.DersModel,devreDisiBirak:true});
-    await kartOtomatikUretiminiCalistir(x.args,{DersModel:x.DersModel,uret:async()=>({tamamlandi:false,kotaEngeli:true,islenenGrupSayisi:0,toplamGrupSayisi:3})});
-    assert.equal(x.ders.kartDersOtomatikAktif,true);
-    assert.equal(x.ders.kartDersOtomatikHataKodu,"");
-    assert.ok(x.ders.kartDersSonrakiDeneme>Date.now());
+test("Yerel eşzamanlılık sınırı SDK çağrısı yapmadan işi erteler", async () => {
+    const x = kur(() => geminiYaniti([kart]));
+    x.istekYonetimi.yerAyir = () => { throw Object.assign(httpHatasi(429), { yerelSinir: true }); };
+    await x.baslat();
+    await x.calistir();
+    assert.deepEqual(x.sdkCagrilari, []);
+    assert.equal(x.ders.kartDersOtomatikAktif, true);
+    assert.equal(x.ders.kartDersOtomatikHataKodu, "");
+    assert.equal(x.ders.kartDersDenemeSayisi, 0);
+    assert.ok(x.ders.kartDersSonrakiDeneme > Date.now());
+    x.istekYonetimi.yerAyir = () => () => {};
+    x.ders.kartDersSonrakiDeneme = new Date(0);
+    await x.calistir();
+    assert.deepEqual(x.sdkCagrilari, [1]);
+    assert.equal((await x.durum()).tamamlandi, true);
+});
+
+test("İki 503 ardından boş kart yanıtı veya eski boş tamamlanma manuel tekrarı engellemez", async () => {
+    let sayi = 0;
+    const x = kur(() => {
+        if (++sayi <= 2) throw httpHatasi(503);
+        return geminiYaniti(sayi === 3 ? [] : [kart]);
+    });
+    Object.assign(x.ders, { kartDersTamamlandi: true, kartDersSurumImzasi: "konu-v2:eski",
+        kartDersIslenenGrupImzalari: ["eski-grup"] });
+    assert.equal((await x.durum()).uretimHatasi, "KART_BOS_URETIM");
+    await x.baslat();
+    assert.deepEqual(x.ders.kartDersIslenenGrupImzalari, []);
+    await x.calistir();
+    assert.deepEqual(x.ders.kartDersIslenenGrupImzalari, []);
+    assert.equal((await x.durum()).tamamlandi, false);
+    assert.equal((await x.durum()).uretimHatasi, "KART_BOS_URETIM");
+    await x.baslat();
+    await x.calistir();
+    assert.deepEqual(x.sdkCagrilari, [1, 1, 1, 1]);
+    assert.equal((await x.durum()).tamamlandi, true);
 });

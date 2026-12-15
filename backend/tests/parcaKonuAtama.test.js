@@ -105,25 +105,28 @@ test("şema tanısı eksik, tekrar eden ve bilinmeyen konu indexlerini ayırır"
     ], 2, ids).neden, "UNKNOWN_TOPIC_ID");
 });
 
-test("503 sonrası eksik index dönerse sadece başarısız batch yeniden istenir", async () => {
-    let cagrilar = 0;
-    const loglar = [];
-    const istemci = { models: { generateContent: async () => {
-        cagrilar++;
-        if (cagrilar === 1) throw Object.assign(new Error("unavailable"), { status: 503 });
-        if (cagrilar === 2) return { text: JSON.stringify({ atamalar: [{ index: 0, konuIds: ["sub-1"] }] }) };
-        return { text: JSON.stringify({ atamalar: [
-            { index: 0, konuIds: ["sub-1"] }, { index: 1, konuIds: ["sub-2"] },
-        ] }) };
-    } } };
-    const sonuc = await geminiIleParcalariKonularaAta({
-        parcalar, anaKonular, istemci, modelAdi: "mock",
-        sinir: { kontrolEt: () => {}, hataKaydet: () => {} },
-        ayarlar: { maksDeneme: 2, timeoutMs: 60000, maksBeklemeMs: 30000 },
-        beklet: async () => {},
-        logger: { info: () => {}, error: (...args) => loglar.push(args) },
-    });
-    assert.equal(sonuc.length, 2);
-    assert.equal(cagrilar, 3);
-    assert.ok(loglar.some(([etiket, veri]) => etiket === "[ParcaAtama] Şema ayrıntısı" && veri.neden === "MISSING_INDEX"));
+test("503 sonrası eksik index dönüşü yalnız kalan çağrı bütçesiyle onarılır", async () => {
+    for (const maksDeneme of [2, 3]) {
+        let cagrilar = 0;
+        const loglar = [];
+        const istemci = { models: { generateContent: async () => {
+            cagrilar++;
+            if (cagrilar === 1) throw Object.assign(new Error("unavailable"), { status: 503 });
+            if (cagrilar === 2) return { text: JSON.stringify({ atamalar: [{ index: 0, konuIds: ["sub-1"] }] }) };
+            return { text: JSON.stringify({ atamalar: [
+                { index: 0, konuIds: ["sub-1"] }, { index: 1, konuIds: ["sub-2"] },
+            ] }) };
+        } } };
+        const istek = geminiIleParcalariKonularaAta({
+            parcalar, anaKonular, istemci, modelAdi: "mock",
+            sinir: { kontrolEt: () => {}, hataKaydet: () => {} },
+            ayarlar: { maksDeneme, timeoutMs: 60000, maksBeklemeMs: 30000 },
+            beklet: async () => {},
+            logger: { info: () => {}, error: (...args) => loglar.push(args) },
+        });
+        if (maksDeneme === 2) await assert.rejects(istek, { kod: "GEMINI_GECERSIZ_SEMA" });
+        else assert.deepEqual((await istek).map(p => p.konuIds), [["sub-1"], ["sub-2"]]);
+        assert.equal(cagrilar, maksDeneme);
+        assert.ok(loglar.some(([etiket, veri]) => etiket === "[ParcaAtama] Şema ayrıntısı" && veri.neden === "MISSING_INDEX"));
+    }
 });

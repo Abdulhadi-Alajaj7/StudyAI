@@ -4,11 +4,13 @@ import mongoose from "mongoose";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { birlesikKartAdaylariniEsle } from "../services/dersKartPlanlama.mjs";
 
 const kullaniciId = new mongoose.Types.ObjectId();
 const dersId = new mongoose.Types.ObjectId();
 let dersler, materyaller, parcalar, haritalar, embeddingCagrilari, haritaCagrilari;
 let embeddingHatasi, haritaHatasi, bekleyenEmbedding, silinenDosyalar, embeddingIslemCagrilari;
+let kartlar, kartYazimSayisi, kartKayitHatasi, birlesikYanitiGetir;
 const ayni = (a, b) => String(a ?? "") === String(b ?? "");
 const kopya = v => {
     if (!v || typeof v !== "object" || v instanceof mongoose.Types.ObjectId) return v;
@@ -88,9 +90,9 @@ mock.module("mongoose", { defaultExport: {
     startSession: async () => ({
         withTransaction(fn) {
             const islem = tx.then(async () => {
-                const yedek = kopya([dersler, materyaller, parcalar, haritalar]);
+                const yedek = kopya([dersler, materyaller, parcalar, haritalar, kartlar]);
                 try { return await fn(); }
-                catch (hata) { [dersler, materyaller, parcalar, haritalar] = yedek; throw hata; }
+                catch (hata) { [dersler, materyaller, parcalar, haritalar, kartlar] = yedek; throw hata; }
             });
             tx = islem.catch(() => {});
             return islem;
@@ -102,9 +104,21 @@ mock.module("../models/Ders.js", { defaultExport: model(() => dersler) });
 mock.module("../models/Materyal.js", { defaultExport: model(() => materyaller) });
 mock.module("../models/MetinParcasi.js", { defaultExport: model(() => parcalar) });
 mock.module("../models/KonuHaritasi.js", { defaultExport: model(() => haritalar) });
-for (const isim of ["Sohbet", "Mesaj", "DersOzeti", "Test", "CalismaKarti"]) {
+for (const isim of ["Sohbet", "Mesaj", "DersOzeti", "Test"]) {
     mock.module(`../models/${isim}.js`, { defaultExport: model(() => []) });
 }
+mock.module("../models/CalismaKarti.js", { defaultExport: {
+    ...model(() => kartlar),
+    exists: f => sorgu(() => kartlar.find(kart => esles(kart, f)) || null),
+    async bulkWrite(islemler, { session }) {
+        assert.ok(session);
+        kartYazimSayisi++;
+        for (const { updateOne } of islemler) {
+            if (!kartlar.some(kart => esles(kart, updateOne.filter))) kartlar.push(kopya(updateOne.update.$setOnInsert));
+        }
+        if (kartKayitHatasi) throw kartKayitHatasi;
+    },
+} });
 mock.module("../utils/dosyaIslemleri.js", { namedExports: { guvenliDosyaSil: p => silinenDosyalar.push(p) } });
 mock.module("../services/metinCikarmaService.js", { namedExports: { metinCikar: async () => "Hazırlanacak örnek ders metni." } });
 mock.module("../services/metinParcalamaService.js", { namedExports: {
@@ -134,7 +148,7 @@ const guncel = h => h?.durum === "hazir" && h.kaynakMateryaller?.length === mate
     materyaller.every(m => h.kaynakMateryaller.some(k => ayni(k.materyalId, m._id) && ayni(k.aktifIslemeId, m.aktifIslemeId)));
 mock.module("../services/konuHaritasiService.js", { namedExports: {
     konuHaritasiGuncellikKontrolu: async h => guncel(h),
-    async konuHaritasiUretVeKaydet(d, u, token) {
+    async konuHaritasiUretVeKaydet(d, u, token, _batch, _model, secenekler) {
         haritaCagrilari++;
         const h = haritalar.find(h => ayni(h.aktifIslemToken, token));
         if (haritaHatasi) {
@@ -145,7 +159,9 @@ mock.module("../services/konuHaritasiService.js", { namedExports: {
             anaKonular: [{ konuId: "sabit-konu" }],
             kaynakMateryaller: materyaller.map(m => ({ materyalId: m._id, aktifIslemeId: m.aktifIslemeId })),
         });
-        return kopya(h);
+        if (!birlesikYanitiGetir) return kopya(h);
+        assert.equal(secenekler.kartlarlaBirlikte, true);
+        return birlesikYanitiGetir(h);
     },
 } });
 
@@ -174,7 +190,67 @@ beforeEach(() => {
     materyaller = []; parcalar = []; haritalar = []; embeddingCagrilari = []; haritaCagrilari = 0;
     embeddingIslemCagrilari = 0;
     embeddingHatasi = null; haritaHatasi = null; bekleyenEmbedding = null; silinenDosyalar = [];
+    kartlar = []; kartYazimSayisi = 0; kartKayitHatasi = null; birlesikYanitiGetir = null;
 });
+
+const birlesikKartHazirla = ({ bos = false } = {}) => {
+    materyalEkle();
+    parcalar[0].parcaIndex = 0;
+    birlesikYanitiGetir = harita => {
+        const ana = { konuId: "top-kalici", baslik: "Ana konu", altKonular: [{ konuId: "sub-kalici", baslik: "Alt konu" }] };
+        const parca = parcalar[0];
+        Object.assign(harita, { anaKonular: [ana], sonOlusturmaTarihi: new Date(), parcaAtamaSurumu: 1,
+            parcaKonuAtamalari: [{ ...parca, konuIds: [ana.konuId, ana.altKonular[0].konuId] }] });
+        const anaKart = { soru: "Ana konu nedir?", cevap: "Ana kavram.", konuId: "gecici-id" };
+        const altKart = { soru: "Alt konu nedir?", cevap: "Alt kavram.", konuId: "gecici-id" };
+        const hamKonular = [{ parcaKodlari: ["P1"], kartlar: [anaKart, anaKart],
+            altKonular: [{ parcaKodlari: ["P1"], kartlar: [altKart] }] }];
+        return { ...kopya(harita), deneyKartAdaylari: bos ? [] : birlesikKartAdaylariniEsle(
+            hamKonular, harita.anaKonular, new Map([["P1", parca]]),
+        ) };
+    };
+};
+
+test("birleşik kartlar kalıcı konu kimliği ve kaynakla kaydedilir, yinelenen kart tek yazılır", async () => {
+    birlesikKartHazirla();
+    await calistir();
+    assert.equal(dersler[0].materyallerOnaylandi, true);
+    assert.equal(dersler[0].kartDersTamamlandi, true);
+    assert.equal(kartYazimSayisi, 1);
+    assert.deepEqual(kartlar.map(kart => kart.konuId), ["top-kalici", "sub-kalici"]);
+    for (const kart of kartlar) {
+        assert.equal(kart.kaynaklar.length, 1);
+        assert.ok(ayni(kart.kaynaklar[0].materyalId, materyaller[0]._id));
+        assert.ok(ayni(kart.kaynaklar[0].islemeId, materyaller[0].aktifIslemeId));
+        assert.equal(kart.kaynaklar[0].parcaIndex, 0);
+    }
+});
+
+test("birleşik üretimde mevcut kart ve değerlendirme geçmişi korunur", async () => {
+    birlesikKartHazirla();
+    const eskiKart = { kullaniciId, dersId, konuId: "sub-kalici", soru: "Eski soru", yildizli: true,
+        goruldu: true, sonDegerlendirmeTarihi: new Date(), zorluk: "zor" };
+    kartlar.push(eskiKart);
+    await calistir();
+    assert.equal(dersler[0].materyallerOnaylandi, true);
+    assert.equal(kartYazimSayisi, 0);
+    assert.deepEqual(kartlar, [eskiKart]);
+});
+
+for (const bos of [true, false]) {
+    test(`birleşik kart ${bos ? "yanıtı boşsa" : "kaydı geri alınırsa"} ders onayı ve bağımsız üretim olanağı korunur`, async () => {
+        birlesikKartHazirla({ bos });
+        if (!bos) kartKayitHatasi = new Error("Sentetik kart kayıt hatası");
+        await calistir();
+        assert.equal(dersler[0].materyallerOnaylandi, true);
+        assert.equal(dersler[0].hazirlamaDurumu, "tamamlandi");
+        assert.equal(haritalar[0].degisikliklereKilitli, true);
+        assert.equal(Boolean(dersler[0].kartDersTamamlandi), false);
+        assert.equal(Boolean(dersler[0].kartDersSurumImzasi), false);
+        assert.equal(kartYazimSayisi, bos ? 0 : 1);
+        assert.deepEqual(kartlar, []);
+    });
+}
 
 test("materyal silinip yeniden yüklenir: onaysız sıfır Gemini; onayda yalnız kalan üç kaynak işlenir", async () => {
     const dizin = await mkdtemp(path.join(os.tmpdir(), "studyai-hazirlama-"));

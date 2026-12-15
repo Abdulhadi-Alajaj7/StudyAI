@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
 import { materyalSunumu, dosyaBoyutuMetni, konuKartSayilariniHesapla } from "../src/utils/konuHaritasiSunumu.mjs";
 
 test("dört dosya ailesi gerçek ad/uzantıdan ayrılır; DOC/PPT eski uzantıları da desteklenir", () => {
@@ -33,4 +36,18 @@ test("üretim sürerken veya veri alınamazken yanıltıcı kart sayısı göste
     for (const durum of [null,{}, {kartlar:[],uretimSuruyor:true},{kartlar:[],uretimHatasi:"503"},{kartlar:[],yeniKonuKartlariGerekli:true}]) {
         assert.equal(konuKartSayilariniHesapla(durum),null);
     }
+});
+
+test("ana konu kendi kartıyla, dört alt konu da birer kartla gösterilir", async () => {
+    const vite = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, logLevel: "silent" });
+    try {
+        const { default: Liste } = await vite.ssrLoadModule("/src/components/KonuHaritasiListesi.jsx");
+        const altKonular = Array.from({ length: 4 }, (_, index) => ({ konuId: `sub-${index}`, baslik: `Alt Konu ${index + 1}` }));
+        const anaKonular = [{ konuId: "top-1", baslik: "Ana Konu", altKonular }];
+        const kartlar = [...anaKonular, ...altKonular].map(({ konuId }) => ({ konuId }));
+        const html = renderToStaticMarkup(createElement(Liste, { anaKonular, kartSayilari: konuKartSayilariniHesapla({ kartlar }) }));
+        assert.match(html, /class="konu-ana-sec"[^>]*>(?:(?!<\/button>).)*aria-label="1 çalışma kartı"/u);
+        assert.equal([...html.matchAll(/aria-label="1 çalışma kartı"/gu)].length, 5);
+        assert.doesNotMatch(html, /aria-label="[45] çalışma kartı"/u);
+    } finally { await vite.close(); }
 });

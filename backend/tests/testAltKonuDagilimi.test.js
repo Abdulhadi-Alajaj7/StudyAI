@@ -321,14 +321,15 @@ test("beş alt konuya dört soru isteği API çağrısı ve kayıt olmadan uyar�
     assert.equal(ortam.kaydiGetir(), undefined);
 });
 
-test("API yalnız mevcut ana ve alt konu seçeneklerini kabul eder", () => {
+test("API ana ve alt konular için 1–20 arasında tam sayı kabul eder", () => {
     const dersId = String(new mongoose.Types.ObjectId());
-    for (const [konuId, izinli] of [["sub-ornek", [5, 10]], ["top-veri", [10, 15, 20]]]) {
-        for (const soruSayisi of [0, 1, 5, 7, 10, 12, 15, 20, 21, 1.5, true, "yanlış"]) {
-            const sonuc = testOlusturmaGirdisiniDogrula(dersId, { kapsamTuru: "konu", konuId, soruSayisi });
-            if (izinli.includes(soruSayisi)) assert.equal(sonuc.soruSayisi, soruSayisi);
-            else assert.equal(sonuc.kod, "GECERSIZ_SORU_SAYISI");
+    for (const konuId of ["sub-ornek", "top-veri"]) {
+        const dogrula = soruSayisi => testOlusturmaGirdisiniDogrula(dersId, { kapsamTuru: "konu", konuId, soruSayisi });
+        for (let soruSayisi = 1; soruSayisi <= 20; soruSayisi++) {
+            assert.equal(dogrula(soruSayisi).soruSayisi, soruSayisi);
         }
+        assert.equal(dogrula("7").soruSayisi, 7);
+        for (const soruSayisi of [0, 21, 1.5, true, "yanlış"]) assert.equal(dogrula(soruSayisi).kod, "GECERSIZ_SORU_SAYISI");
     }
 });
 
@@ -342,5 +343,10 @@ test("geçici JSON denetim alanları sunumdan kaldırılır, soru ve konu ilişk
     assert.equal(sunum.sorular[0].konuDogrulama, undefined);
     assert.equal(sunum.sorular[0].kaliteDogrulama, undefined);
     assert.equal(sunum.sorular[0].dogruCevap, undefined);
-    assert.equal(testiSunumaHazirla({ sorular: [soru] }, { inceleme: true }).sorular[0].dogruCevap, "A");
+    const inceleme = testiSunumaHazirla({ sorular: [soru] }, { inceleme: true }).sorular[0];
+    assert.equal(inceleme.dogruCevap, "A");
+    assert.deepEqual(inceleme.kaynaklar, sunum.sorular[0].kaynaklar);
+    assert.equal(inceleme.konuDogrulama, undefined);
+    assert.equal(inceleme.kaliteDogrulama, undefined);
+    assert.equal(soru.kaynaklar[0].parcaSkorlari[0].skor, 1);
 });

@@ -149,7 +149,7 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     const ac = (path, theme = "dark") => cdp("Page.navigate", { url: `${origin}/${basename(alan)}/fixture.html?path=${encodeURIComponent(path)}&theme=${theme}` });
     const sayfa = "document.querySelector('[aria-labelledby=tekrarlar-baslik]')";
     const metin = yazi => `${sayfa}?.innerText.includes(${JSON.stringify(yazi)})`;
-    const ilerleme = yazi => `${sayfa}?.querySelector('[aria-labelledby=tekrar-ilerlemesi]').previousElementSibling.textContent.includes(${JSON.stringify(yazi)})`;
+    const ilerleme = yazi => `${sayfa}?.querySelector('[aria-labelledby=tekrar-ilerlemesi]')?.previousElementSibling?.textContent.includes(${JSON.stringify(yazi)})`;
     const tikla = async yazi => {
         const dugme = `[...document.querySelectorAll('button')].find(e=>!e.closest('[inert]') && (e.textContent.trim().startsWith(${JSON.stringify(yazi)}) || e.getAttribute('aria-label')===${JSON.stringify(yazi)}))`;
         await bekle(dugme);

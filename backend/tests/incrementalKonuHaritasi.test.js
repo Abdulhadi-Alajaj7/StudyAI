@@ -251,6 +251,10 @@ const geminiMock = {
 mock.module("../services/geminiService.js", {
     namedExports: {
         ...geminiMock,
+        ortakHaritaSinirlayicisi: {
+            kontrolEt: () => assert.fail("Bu senaryoda Gemini parça sınıflandırması çağrılmamalı."),
+            hataKaydet: () => {},
+        },
         // Kaynaklı tam harita ve eski incremental akış aynı test senaryosunu kullanır.
         geminiIleKaynakliKonuHaritasiUret: (...args) => geminiMock.geminiIleKonuHaritasiUret(...args),
         geminiIleKaynakliKonulariBirlestir: (...args) => geminiMock.geminiIleKonulariBirlestir(...args),

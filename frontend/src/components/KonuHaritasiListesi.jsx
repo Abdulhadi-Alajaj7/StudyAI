@@ -10,6 +10,13 @@ const hakimiyetEtiketleri = {
 };
 const yuzdeBicimi = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 0 });
 
+function KartSayisi({ sayi }) {
+    return <span className="konu-kart-sayisi" aria-label={`${sayi} çalışma kartı`}>
+        <RectangleStackIcon aria-hidden="true" />
+        <span>{sayi} kart</span>
+    </span>;
+}
+
 function HakimiyetDurumu({ analiz, ana = false }) {
     if (!analiz) return null;
     const yuzde = analiz.gosterimYuzdesi ?? analiz.yuzde ?? null;
@@ -46,6 +53,7 @@ function KonuDali({ ana, index, secili, onSec, kartSayilari, konuHakimiyeti, ana
                     <HakimiyetDurumu analiz={anaKonuHakimiyeti?.get(ana.konuId)} ana />
                 </span>
 
+                {kartSayilari !== null && <KartSayisi sayi={kartSayilari[ana.konuId] || 0} />}
                 {secili === ana.konuId && <CheckIcon className="konu-secim-simgesi" aria-hidden="true" />}
             </button>
             {!!altKonular.length && <button type="button" className="konu-dal-ac" aria-expanded={acik} aria-controls={id}
@@ -66,10 +74,7 @@ function KonuDali({ ana, index, secili, onSec, kartSayilari, konuHakimiyeti, ana
                         </span>
 
                         {(kartSayilari !== null || analiz) && <span className="konu-alt-sayilari">
-                            {kartSayilari !== null && <span className="konu-kart-sayisi" aria-label={`${kartSayilari[alt.konuId] || 0} çalışma kartı`}>
-                                <RectangleStackIcon aria-hidden="true" />
-                                <span>{kartSayilari[alt.konuId] || 0} kart</span>
-                            </span>}
+                            {kartSayilari !== null && <KartSayisi sayi={kartSayilari[alt.konuId] || 0} />}
                             {analiz && <span className="konu-soru-sayisi">
                                 <DocumentTextIcon aria-hidden="true" />
                                 <span>{analiz.soruSayisi} soru</span>

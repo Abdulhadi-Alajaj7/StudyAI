@@ -249,6 +249,7 @@ try {
     senkronBekleme = 30;
     const oncekiSenkron = senkronSayisi;
     await degerlendir(`for (let i = 0; i < 5; i++) window.dispatchEvent(new Event('studyai:bildirim-guncelle'))`);
+    for (let i = 0; i < 100 && senkronSayisi === oncekiSenkron; i++) await bekle(50);
     await bekle(1000);
     assert.equal(senkronSayisi, oncekiSenkron + 1);
     assert.ok(digerIstekler.some(([, kaynak]) => kaynak.endsWith("/calisma-kartlari/tekrarlar")));

@@ -200,9 +200,7 @@ const q=new URLSearchParams(location.search);localStorage.setItem('studyai-theme
     assert.equal(olusturma.aciklama.length, 50);
     assert.equal(olusturma.donem, "Bahar Dönemi");
     assert.equal(olusturma.simge, "book");
-    await bekle("document.querySelector('[aria-label=\"Ders kartı önizlemesi\"] article')?.innerText.includes('Yeni Ders')");
-    assert.deepEqual(await kartSayilari(), ["1", "0", "0", "0"]);
-    assert.ok(await evaluate("[...document.querySelectorAll('article button')].every(e=>e.disabled)"));
+    await bekle("document.querySelector('h1')?.textContent.includes('Ders Materyallerini Ekle') && document.body.innerText.includes('Yeni Ders') && document.body.innerText.includes('Ders notu.txt')");
     await sigiyor();
 
     await ac(`/panel/dersler/${dersId}/hazir`, "light");

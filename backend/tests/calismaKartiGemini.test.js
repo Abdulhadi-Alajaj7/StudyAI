@@ -46,6 +46,7 @@ test("Gemini daha önce sorulan soruyu prompta alır, ama konu kotası kullanmaz
     } } };
     await geminiIleDersKartlariUret({
         dersAdi: "Veri Bilimi", grup,
+        bosSonucaIzinVer: true,
         oncekiSorular: [{ soru: "Veri bilimi ne yapar?", cevap: "Veriden bilgi üretir." }],
     }, { istemci, istekYonetimi });
     assert.match(gelen.contents, /Veri bilimi ne yapar\?/);
@@ -64,9 +65,18 @@ test("429 Gemini kota hatasında uydurma kart üretmez", async () => {
     }, { istemci, istekYonetimi }), (e) => Number(e.status) === 429);
 });
 
-test("ckart çağrısı geçici 503 hatasında tek grup denemesi yapar, yeniden denemeyi mevcut zamanlayıcı üstlenir",async()=>{
-    let cagrilar=0;
-    const istemci={models:{generateContent:async()=>{cagrilar++;throw Object.assign(Error("Unavailable"),{status:503})}}};
-    await assert.rejects(geminiIleDersKartlariUret({dersAdi:"Veri",grup},{istemci,istekYonetimi}),{status:503});
-    assert.equal(cagrilar,1);
+test("kart üretiminde 503 ana modelde üç deneme ve isteğe bağlı tek yedek çağrıyla sınırlıdır", async () => {
+    for (const yedekModel of ["", "yedek-model"]) {
+        const modeller = [], gecikmeler = [];
+        const istemci = { models: { async generateContent({ model }) {
+            modeller.push(model);
+            throw Object.assign(new Error("Unavailable"), { status: 503 });
+        } } };
+        await assert.rejects(geminiIleDersKartlariUret({ dersAdi: "Veri", grup, modelAdi: "ana-model" }, {
+            istemci, istekYonetimi, yedekModel, bekle: async ms => gecikmeler.push(ms),
+        }), hata => hata.status === 503 && hata.kod === "GEMINI_503" &&
+            hata.tanilama.gercekDenemeSayisi === (yedekModel ? 4 : 3));
+        assert.deepEqual(modeller, ["ana-model", "ana-model", "ana-model", ...(yedekModel ? [yedekModel] : [])]);
+        assert.deepEqual(gecikmeler, yedekModel ? [2500, 5000, 10000] : [2500, 5000]);
+    }
 });
