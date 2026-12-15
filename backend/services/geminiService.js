@@ -795,12 +795,12 @@ export async function callGeminiStructuredJson(ai, modelAdi, prompt, systemInstr
                 },
             }), ayarlar.timeoutMs));
             const finishReason = yanit?.candidates?.[0]?.finishReason;
-            if (finishReason === "MAX_TOKENS") throw Object.assign(new Error("Çıktı sınırı"), { kod: "GEMINI_CIKTI_SINIRI", status: 502 });
+            if (finishReason === "MAX_TOKENS" || (bagimliliklar.kartlariKoru && finishReason === "MAX_OUTPUT_TOKENS")) throw Object.assign(new Error("Çıktı sınırı"), { kod: "GEMINI_CIKTI_SINIRI", status: 502 });
             if (!yanit?.text?.trim()) throw Object.assign(new Error("Boş yanıt"), { kod: "GEMINI_BOS_YANIT", status: 502 });
             let parsed;
             try { parsed = jsonMetniniAyikla(yanit.text); }
             catch { throw Object.assign(new Error("Geçersiz JSON"), { kod: "GEMINI_GECERSIZ_JSON", status: 502 }); }
-            const konular = semaDogrulaVeNormalizeEt(parsed, { kaynakKodlariniKoru: bagimliliklar.kaynakKodlariniKoru === true });
+            const konular = semaDogrulaVeNormalizeEt(parsed, { kaynakKodlariniKoru: bagimliliklar.kaynakKodlariniKoru === true, kartlariKoru: bagimliliklar.kartlariKoru === true });
             if (!konular.length) throw Object.assign(new Error("Geçersiz şema"), { kod: "GEMINI_GECERSIZ_SEMA", status: 502 });
             // Şema/JSON olarak dışarı çıkmayan yalnızca servis içi tanılama.
             Object.defineProperty(konular, "kullanilanModel", { value: modelAdi, enumerable: false });
@@ -884,9 +884,9 @@ Lütfen yukarıdaki materyal metnine dayanarak müfredat Konu Haritasını yukar
  * Birden fazla batch'ten çıkarılan ara konu listelerini tek bir tutarlı, tekrar etmeyen hiyerarşik haritada birleştirir.
  */
 
-export const geminiIleKaynakliKonuHaritasiUret = async (metinIcerik, dersBilgisi, modelAdi = VARSAYILAN_GEMINI_MODELI) => {
+export const geminiIleKaynakliKonuHaritasiUret = async (metinIcerik, dersBilgisi, modelAdi = VARSAYILAN_GEMINI_MODELI, { kartlarlaBirlikte = false } = {}) => {
 
-    const systemInstruction = `Sen üniversite düzeyinde uzman bir müfredat ve konu taksonomisi analizcisisin.
+    let systemInstruction = `Sen üniversite düzeyinde uzman bir müfredat ve konu taksonomisi analizcisisin.
 Görevin: Verilen ders materyali içeriğini hiyerarşik bir Konu Haritasına (Ana Konular ve Alt Konular) dönüştürmektir.
 
 KESİN KURALLAR:
@@ -921,6 +921,13 @@ JSON ŞEMASI:
   }
 ]`;
 
+    if (kartlarlaBirlikte) {
+        systemInstruction = systemInstruction
+            .replace("JSON ŞEMASI:", "12. Aynı analizde çalışma kartları da üret. Kaynakla desteklenen her alt konu için en az bir kısa, öğretici soru-cevap kartı oluştur. Doğrudan ilgili parcaKodlari olan ana konulara da uygun kartlar ekle. Yalnızca önemli bilgileri kapsa; kart sayısını içeriğe göre belirle, her ayrıntıyı karta dönüştürme. Gereksiz tekrar, kaynakta olmayan bilgi ve konuId üretme. Kartları ilgili konunun kartlar dizisine yerleştir. Yalnız alt konular üzerinden desteklenen ana konunun kartlar dizisi boş olabilir. Konu haritasının doğruluğu ve kaynak kapsamı önceliklidir.\n\nJSON ŞEMASI:")
+            .replace('"parcaKodlari": ["P1"],', '"parcaKodlari": ["P1"],\n    "kartlar": [{"soru": "Türkçe soru?", "cevap": "Kaynağa dayalı kısa cevap."}],')
+            .replace('"parcaKodlari": ["P2"]', '"parcaKodlari": ["P2"],\n        "kartlar": [{"soru": "Türkçe soru?", "cevap": "Kaynağa dayalı kısa cevap."}]');
+    }
+
     const prompt = `Ders Adı: ${dersBilgisi.dersAdi || "Belirtilmedi"}
 Ders Açıklaması: ${dersBilgisi.aciklama || ""}
 
@@ -930,7 +937,7 @@ ${metinIcerik}
 
 Lütfen yukarıdaki materyal metnine dayanarak müfredat Konu Haritasını yukarıda belirtilen JSON şemasına tam uyumlu olarak üret.`;
 
-    return await callGeminiStructuredJson(null, modelAdi, prompt, systemInstruction, { asama: "konu_haritasi_kaynakli", kaynakKodlariniKoru: true });
+    return await callGeminiStructuredJson(null, modelAdi, prompt, systemInstruction, { asama: kartlarlaBirlikte ? "konu_haritasi_ve_kartlar" : "konu_haritasi_kaynakli", kaynakKodlariniKoru: true, kartlariKoru: kartlarlaBirlikte });
 };
 
 export const geminiIleKaynakliKonulariBirlestir = async (araKonuListeleri, dersBilgisi, modelAdi = VARSAYILAN_GEMINI_MODELI) => {
@@ -1028,7 +1035,9 @@ Lütfen bu ham konuları sentezleyip birleştirerek tek bir hiyerarşik JSON Kon
 /**
  * Gelen JSON verisini doğrular, sanitize eder ve sıralar.
  */
-export function semaDogrulaVeNormalizeEt(data, { kaynakKodlariniKoru = false } = {}) {
+const konuKartlariniAl = (kartlar) => Array.isArray(kartlar) ? kartlar.filter(k => typeof k?.soru === "string" && typeof k?.cevap === "string").map(k => ({ soru: k.soru, cevap: k.cevap })) : [];
+
+export function semaDogrulaVeNormalizeEt(data, { kaynakKodlariniKoru = false, kartlariKoru = false } = {}) {
     if (!data) return [];
     const liste = Array.isArray(data) ? data : (data.konular || data.anaKonular || []);
     if (!Array.isArray(liste)) return [];
@@ -1049,6 +1058,7 @@ export function semaDogrulaVeNormalizeEt(data, { kaynakKodlariniKoru = false } =
                         aciklama: typeof sub.aciklama === "string" ? sub.aciklama.trim() : "",
                         sira: Number.isInteger(sub.sira) ? sub.sira : sIndex + 1,
                         ...(kaynakKodlariniKoru ? { parcaKodlari: Array.isArray(sub.parcaKodlari) ? sub.parcaKodlari.filter(x => typeof x === "string") : [] } : {}),
+                        ...(kartlariKoru ? { kartlar: konuKartlariniAl(sub.kartlar) } : {}),
                     }));
             }
 
@@ -1058,6 +1068,7 @@ export function semaDogrulaVeNormalizeEt(data, { kaynakKodlariniKoru = false } =
                 sira,
                 altKonular,
                 ...(kaynakKodlariniKoru ? { parcaKodlari: Array.isArray(item.parcaKodlari) ? item.parcaKodlari.filter(x => typeof x === "string") : [] } : {}),
+                ...(kartlariKoru ? { kartlar: konuKartlariniAl(item.kartlar) } : {}),
             };
         });
 }
