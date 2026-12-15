@@ -94,6 +94,15 @@ export const dersKartKaynaklariniGetir = async (x, kullaniciId, dersId, ders) =>
     return { materyaller, parcalar, gruplar, surum };
 };
 
+const kartKayitIslemleri = (kartlar, kullaniciId, dersId) => kartlar.map(kart => {
+    const soruKimligi = sha(kart.soru.trim().toLocaleLowerCase("tr-TR"));
+    return { updateOne: {
+        filter: { kullaniciId, dersId, soruKimligi, konuId: kart.konuId },
+        update: { $setOnInsert: { kullaniciId, dersId, ...kart, soruKimligi } },
+        upsert: true,
+    } };
+});
+
 const yeniKartlariKaydet = async (x, { kullaniciId, dersId, token, kartlar }) => {
     const sahip = await x.DersModel.findOne({
         _id: dersId, kullaniciId, kartUretimToken: token,
@@ -103,16 +112,45 @@ const yeniKartlariKaydet = async (x, { kullaniciId, dersId, token, kartlar }) =>
         "Kart üretim kilidi kaybedildi.", 409, "KART_KILIDI_KAYBEDILDI"
     );
     if (!kartlar.length) return;
-    await x.KartModel.bulkWrite(kartlar.map((kart) => {
-        const soruKimligi = sha(kart.soru.trim().toLocaleLowerCase("tr-TR"));
-        return { updateOne: {
-            // Eski konu bağlı kartlarda da bu soru varsa kayıt korunur.
-            filter: { kullaniciId, dersId, soruKimligi, konuId:kart.konuId },
-            update: { $setOnInsert: { kullaniciId, dersId,
-                ...kart, soruKimligi } },
-            upsert: true,
-        } };
-    }), { ordered: false });
+    await x.KartModel.bulkWrite(kartKayitIslemleri(kartlar, kullaniciId, dersId), { ordered: false });
+};
+
+// Deney: ders onaylandıktan sonra birleşik yanıttaki kartları ayrı bir Gemini çağrısı olmadan kaydet.
+// Onaydan bağımsız transaction: kartlar veya tamamlanma durumu birlikte yazılır, hata olursa ikisi de geri alınır.
+export const deneyKartlariniKaydet = async ({ kullaniciId, dersId, haritaId, sonOlusturmaTarihi, adaylar }) => {
+    if (!adaylar?.length || !haritaId || !sonOlusturmaTarihi) return false;
+    const x = bagimliliklar();
+    const kaynak = await dersKartKaynaklariniGetir(x, kullaniciId, dersId);
+    // Harita ve kart gruplarının başlık/etiket yükü farklı olabilir. Birden çok grupta eski akışa bırak.
+    if (kaynak.gruplar.length !== 1) return false;
+    const grup = kaynak.gruplar[0];
+    const kontrol = dersKartlariniDogrula({ hamKartlar: adaylar, kaynaklar: grup.kaynaklar, konular: grup.konular });
+    if (!kontrol.kartlar.length) return false;
+    const session = await mongoose.startSession();
+    try {
+        return await session.withTransaction(async () => {
+            const harita = await x.KonuHaritasiModel.findOne({
+                _id: haritaId, dersId, kullaniciId, durum: "hazir", parcaAtamaSurumu: 1,
+                degisikliklereKilitli: true, aktifIslemToken: null, sonOlusturmaTarihi,
+            }).session(session).lean();
+            if (!harita || await x.KartModel.exists({ kullaniciId, dersId }).session(session)) return false;
+            // Ders belgesini yazmak, eşzamanlı bağımsız üretim/temizleme ile transaction çakışmasını sağlar.
+            const sonuc = await x.DersModel.updateOne({
+                _id: dersId, kullaniciId, materyallerOnaylandi: true, hazirlamaDurumu: "tamamlandi",
+                temizleniyor: { $ne: true }, kartUretimToken: null, kartDersOtomatikAktif: { $ne: true },
+                kartDersTamamlandi: { $ne: true }, kartDersSurumImzasi: { $in: ["", null] },
+            }, { $set: {
+                kartDersSurumImzasi: kaynak.surum,
+                kartDersIslenenGrupImzalari: [grup.imza], kartDersToplamGrupSayisi: 1,
+                kartDersTamamlandi: true, ...otomatikIsDurumu(0, { tamamlandi: true }),
+            } }, { session });
+            if ((sonuc.matchedCount ?? sonuc.n) !== 1) return false;
+            await x.KartModel.bulkWrite(kartKayitIslemleri(kontrol.kartlar, kullaniciId, dersId), { ordered: false, session });
+            return true;
+        });
+    } finally {
+        await session.endSession();
+    }
 };
 
 export const dersGeneliKartlariOlustur = async ({
