@@ -5,6 +5,7 @@ import Materyal from "../models/Materyal.js";
 import MetinParcasi from "../models/MetinParcasi.js";
 import KonuHaritasi from "../models/KonuHaritasi.js";
 import Ders from "../models/Ders.js";
+import { birlesikKartAdaylariniEsle } from "./dersKartPlanlama.mjs";
 import { geminiIleParcalariKonularaAta, eksikParcaAtamalariniTamamla } from "./parcaKonuAtamaService.js";
 
 import {
@@ -100,6 +101,9 @@ const geminiTekrarlariniTemizle = (konular = []) => {
             const mevcutAlt = gorulenAltlar.get(anahtar);
             mevcutAlt.parcaKodlari = [...new Set([...(mevcutAlt.parcaKodlari || []), ...(alt.parcaKodlari || [])])];
             mevcutAlt.parcaKodlari = [...new Set([...(mevcutAlt.parcaKodlari || []), ...(alt.parcaKodlari || [])])];
+            if (Array.isArray(mevcutAlt.kartlar) || Array.isArray(alt.kartlar)) {
+                mevcutAlt.kartlar = [...(mevcutAlt.kartlar || []), ...(alt.kartlar || [])];
+            }
 
             if (
                 (alt.aciklama || "").length >
@@ -260,7 +264,8 @@ export const konuHaritasiUretVeKaydet = async (
     kullaniciId,
     islemToken,
     modelAdi = process.env.GEMINI_KONU_HARITASI_MODELI?.trim() || VARSAYILAN_GEMINI_MODELI,
-    heartbeatSecenekleri = {}
+    heartbeatSecenekleri = {},
+    { kartlarlaBirlikte = false } = {}
 ) => {
     let heartbeat = null;
 
@@ -325,12 +330,31 @@ export const konuHaritasiUretVeKaydet = async (
             donem: ders.donem
         };
 
+        let birlesikUretim = false;
         if (metinGruplari.length === 1) {
-            hamKonular = await heartbeat.bekle((kaynakliHarita ? geminiIleKaynakliKonuHaritasiUret : geminiIleKonuHaritasiUret)(
-                metinGruplari[0],
-                dersBilgisi,
-                modelAdi
-            ));
+            birlesikUretim = kartlarlaBirlikte && kaynakliHarita &&
+                !kilitliHarita.anaKonular?.length && !kilitliHarita.gecmisKonular?.length;
+            if (birlesikUretim) {
+                try {
+                    hamKonular = await heartbeat.bekle(geminiIleKaynakliKonuHaritasiUret(
+                        metinGruplari[0], dersBilgisi, modelAdi, { kartlarlaBirlikte: true }
+                    ));
+                } catch (hata) {
+                    // Sadece birleşik çıktının kullanılabilirliği bozulduysa haritayı tek başına üret.
+                    // 503, kota, ağ ve yetkilendirme hataları mevcut politikanın dışında tekrarlanmaz.
+                    if (!["GEMINI_CIKTI_SINIRI", "GEMINI_GECERSIZ_JSON", "GEMINI_GECERSIZ_SEMA", "GEMINI_BOS_YANIT"].includes(hata?.kod)) throw hata;
+                    birlesikUretim = false;
+                    console.warn("[KonuHaritasiKartDeneyi] Yalnız harita üretimine dönülüyor", { kod: hata.kod });
+                    await heartbeat.kilidiDogrula();
+                }
+            }
+            if (!birlesikUretim) {
+                hamKonular = await heartbeat.bekle((kaynakliHarita ? geminiIleKaynakliKonuHaritasiUret : geminiIleKonuHaritasiUret)(
+                    metinGruplari[0],
+                    dersBilgisi,
+                    modelAdi
+                ));
+            }
             kullanilanModeller.add(hamKonular.kullanilanModel || modelAdi);
         } else {
             const araKonuListeleri = [];
@@ -806,6 +830,13 @@ export const konuHaritasiUretVeKaydet = async (
             }).catch(() => { });
         }
 
+        if (guncellenenHarita && birlesikUretim && siniflandirmaDestekli) {
+            // Kart adayları MongoDB harita şemasına yazılmaz; onay akışına geçici olarak iletilir.
+            Object.defineProperty(guncellenenHarita, "deneyKartAdaylari", {
+                value: birlesikKartAdaylariniEsle(hamKonular, kaliciAnaKonular, parcaKodlari),
+                enumerable: false,
+            });
+        }
         return guncellenenHarita;
     } catch (hata) {
         console.error(
