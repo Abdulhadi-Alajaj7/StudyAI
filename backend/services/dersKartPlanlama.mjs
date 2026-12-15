@@ -148,3 +148,23 @@ export const kartDersKaynakImzasi = (materyaller, parcalar) =>
             hash(id(p.icerik)),
         ]).sort((a, b) => a[0].localeCompare(b[0]) || a[2] - b[2]),
     }));
+
+
+// Deney: ham haritanın kartlarını mevcut backend'in atadığı kalıcı kimliklere bağlar.
+// Ana/alt konular aynı indekslerle eşleştirilir; Gemini'den gelen kimlikler kullanılmaz.
+export const birlesikKartAdaylariniEsle = (hamKonular, kaliciKonular, parcaKodlari) => {
+    const adaylar = [];
+    const ekle = (ham, kalici) => {
+        if (!kalici?.konuId || !ham?.parcaKodlari?.some(kod => parcaKodlari.has(kod))) return;
+        for (const kart of Array.isArray(ham.kartlar) ? ham.kartlar : []) {
+            if (typeof kart?.soru !== "string" || typeof kart?.cevap !== "string") continue;
+            adaylar.push({ soru: kart.soru, cevap: kart.cevap, konuId: kalici.konuId });
+        }
+    };
+    for (const [i, ana] of hamKonular.entries()) {
+        const kalici = kaliciKonular[i];
+        ekle(ana, kalici);
+        for (const [j, alt] of (ana.altKonular || []).entries()) ekle(alt, kalici?.altKonular?.[j]);
+    }
+    return adaylar;
+};
