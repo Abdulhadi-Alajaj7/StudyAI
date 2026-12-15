@@ -50,12 +50,13 @@ export const calismaKartlariDurumunuGetir = async ({ kullaniciId, dersId }, d = 
         ? await x.KartModel.find({ kullaniciId, dersId })
             .sort({ createdAt: 1, _id: 1 }).lean()
         : [];
+    const bosTamamlanma = ders.kartDersTamamlandi && kartlarGosterilsin && !kartlar.length;
     return {
-        kartlar: kartlar.map(tekrarSecenekleriyleKart), tamamlandi, yeniKonuKartlariGerekli,
-        dersKartTamamlandi: tamamlandi,
+        kartlar: kartlar.map(tekrarSecenekleriyleKart), tamamlandi: tamamlandi && !bosTamamlanma, yeniKonuKartlariGerekli,
+        dersKartTamamlandi: tamamlandi && !bosTamamlanma,
         uretimSuruyor,
         uretimHatasi: !uretimSuruyor
-            ? String(ders.kartDersOtomatikHataKodu || "") : "",
+            ? String(ders.kartDersOtomatikHataKodu || (bosTamamlanma ? "KART_BOS_URETIM" : "")) : "",
         sonrakiDeneme: uretimSuruyor ? ders.kartDersSonrakiDeneme || null : null,
         toplamGrupSayisi: yeniSistem ? Number(ders.kartDersToplamGrupSayisi || 0) : 0,
         islenenGrupSayisi: yeniSistem

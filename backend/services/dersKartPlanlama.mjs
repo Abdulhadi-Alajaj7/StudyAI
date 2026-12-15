@@ -16,15 +16,15 @@ const bol = (metin, limit) => {
             const kesim = Math.max(satir, bosluk);
             if (kesim >= 0) bitis = bas + Math.floor(limit * .6) + kesim + 1;
         }
-        const parca = metin.slice(bas, bitis);
-        if (parca.trim()) sonuc.push(parca);
+        sonuc.push(metin.slice(bas, bitis));
         bas = bitis;
     }
     return sonuc;
 };
 
 export const dersKartGruplariniOlustur = (parcalar, materyaller, {
-    grupKarakterLimiti = 12000, parcaKarakterLimiti = 5200,
+    grupKarakterLimiti = 80_000, parcaKarakterLimiti = 5200,
+    konuIdsGetir, eskiGrupHesabi = false,
 } = {}) => {
     if (grupKarakterLimiti < 300 || parcaKarakterLimiti < 200 ||
         grupKarakterLimiti <= parcaKarakterLimiti + 200)
@@ -40,36 +40,42 @@ export const dersKartGruplariniOlustur = (parcalar, materyaller, {
     for (const p of sirali) {
         if (!adlar.has(id(p.materyalId))) continue;
         const metin = id(p.icerik);
+        if (!metin.trim()) continue;
         for (const icerik of bol(metin, Math.min(parcaKarakterLimiti, grupKarakterLimiti - 500))) {
+            if (eskiGrupHesabi && !icerik.trim()) continue;
             const kod = "K" + (++kodNo);
             kaynaklar.push({
                 kod, icerik, materyalId: p.materyalId, islemeId: p.islemeId, parcaIndex: p.parcaIndex,
                 dosyaAdi: adlar.get(id(p.materyalId)),
+                ...(konuIdsGetir ? { konuIds: konuIdsGetir(p) } : {}),
             });
         }
     }
     const gruplar = [];
-    let aktif = [], karakter = 0;
+    let aktif = [], metinler = [], karakter = 0;
     const tamamla = () => {
         if (!aktif.length) return;
         const sira = gruplar.length + 1;
-        const metin = aktif.map((k) =>
-            "[" + k.kod + "] DOSYA: " + k.dosyaAdi + " | BÖLÜM: " +
-            k.parcaIndex + "\n" + k.icerik).join("\n\n");
+        const metin = metinler.join("\n\n");
         gruplar.push({ sira, kaynaklar: aktif, metin, imza: hash(metin) });
-        aktif = []; karakter = 0;
+        aktif = []; metinler = []; karakter = 0;
     };
     for (const kaynak of kaynaklar) {
-        const uzunluk = kaynak.icerik.length + kaynak.dosyaAdi.length + 120;
-        if (aktif.length && karakter + uzunluk > grupKarakterLimiti) tamamla();
+        const konuEtiketi = kaynak.konuIds ? " | KONU ID: " + kaynak.konuIds.join(", ") : "";
+        const metin = "[" + kaynak.kod + "] DOSYA: " + kaynak.dosyaAdi +
+            " | BÖLÜM: " + kaynak.parcaIndex + konuEtiketi + "\n" + kaynak.icerik;
+        const uzunluk = eskiGrupHesabi ? kaynak.icerik.length + kaynak.dosyaAdi.length + 120 : metin.length;
+        const ayiracUzunlugu = !eskiGrupHesabi && aktif.length ? 2 : 0;
+        if (aktif.length && karakter + uzunluk + ayiracUzunlugu > grupKarakterLimiti) tamamla();
+        if (!eskiGrupHesabi && aktif.length) karakter += 2;
         aktif.push(kaynak);
+        metinler.push(metin);
         karakter += uzunluk;
     }
     tamamla();
     return gruplar;
 };
 
-// ckart'ın 12.000/5.200 karakterlik grupları ve kaynak kodları aynen korunur.
 export const konuBaglantiliKartGruplariniOlustur = (parcalar, materyaller, harita, secenekler) => {
     const konular = (harita?.anaKonular || []).flatMap(ana => [
         { konuId: ana.konuId, baslik: ana.baslik },
@@ -83,13 +89,13 @@ export const konuBaglantiliKartGruplariniOlustur = (parcalar, materyaller, harit
     const bagli = parcalar.filter(p=>aktif.get(id(p.materyalId))===id(p.islemeId));
     if (bagli.some(p=>!atamalar.get(key(p))?.length || atamalar.get(key(p)).some(k=>!konuMap.has(k))))
         throw Object.assign(new Error("Konu haritasında güncel metin bağlantısı eksik."),{status:422,kod:"KART_KONU_KAYNAGI_EKSIK"});
-    return dersKartGruplariniOlustur(bagli,materyaller,secenekler).map(grup=>{
-        const kaynaklar=grup.kaynaklar.map(k=>({...k,konuIds:atamalar.get(key(k))}));
-        const ilgili=[...new Set(kaynaklar.flatMap(k=>k.konuIds))].map(k=>konuMap.get(k));
-        const metin=kaynaklar.map(k=>"["+k.kod+"] DOSYA: "+k.dosyaAdi+" | BÖLÜM: "+k.parcaIndex+
-            " | KONU ID: "+k.konuIds.join(", ")+"\n"+k.icerik).join("\n\n");
-        return {...grup,kaynaklar,konular:ilgili,metin,
-            imza:hash("ckart-konu-v1:"+JSON.stringify({konular:ilgili,kaynaklar}))};
+    return dersKartGruplariniOlustur(bagli, materyaller, {
+        ...secenekler, konuIdsGetir: (parca) => atamalar.get(key(parca)),
+    }).map(grup=>{
+        const { kaynaklar } = grup;
+        const ilgili = [...new Set(kaynaklar.flatMap(k => k.konuIds))].map(k => konuMap.get(k));
+        return { ...grup, konular: ilgili,
+            imza: hash("ckart-konu-v1:" + JSON.stringify({ konular: ilgili, kaynaklar })) };
     });
 };
 export const konuKartSurumuGerekliMi = (ders,harita)=>harita?.parcaAtamaSurumu===1 &&

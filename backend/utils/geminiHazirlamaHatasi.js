@@ -100,7 +100,9 @@ export const geminiRetryBeklemesiniGetir = (hata, deneme, maksBeklemeMs = 30000)
     return sure <= maksBeklemeMs ? sure : null;
 };
 
-export const geminiTanilamasiniLogla = ({ asama, model, deneme, sureMs, hata, yanit, logger = console }) => {
+export const geminiTanilamasiniLogla = ({
+    asama, model, deneme, sureMs, hata, yanit, gercekDenemeSayisi, grupSirasi, logger = console,
+}) => {
     const tokenlar = yanit?.usageMetadata || {};
     const veri = {
         asama, model: typeof model === "string" && /^[a-zA-Z0-9/_.-]{1,120}$/.test(model) && !/^(AIza|sk-)/.test(model) && model !== process.env.GEMINI_API_KEY ? model : "gecersiz_model_adi",
@@ -112,8 +114,19 @@ export const geminiTanilamasiniLogla = ({ asama, model, deneme, sureMs, hata, ya
     for (const alan of ["promptTokenCount", "candidatesTokenCount", "totalTokenCount"]) {
         if (Number.isFinite(tokenlar[alan]) && tokenlar[alan] >= 0) veri[alan] = tokenlar[alan];
     }
+    if (gercekDenemeSayisi !== undefined) {
+        const finishReason = yanit?.candidates?.[0]?.finishReason;
+        Object.assign(veri, {
+            gercekDenemeSayisi,
+            ...(Number.isSafeInteger(grupSirasi) ? { grup: grupSirasi } : {}),
+            finishReason: ["MAX_TOKENS", "MAX_OUTPUT_TOKENS"].includes(finishReason)
+                ? finishReason : guvenliKod(finishReason),
+            agHataKodu: hata?.tanilama?.agHataKodu ?? null,
+        });
+    }
     if (hata?.tanilama) Object.assign(hata.tanilama, {
         asama: veri.asama, model: veri.model, deneme: veri.deneme, sureMs: veri.sureMs,
+        ...(gercekDenemeSayisi === undefined ? {} : { gercekDenemeSayisi, finishReason: veri.finishReason }),
     });
     logger.info("[GeminiHazirlama]", veri);
 };
